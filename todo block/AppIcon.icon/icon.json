@@ -1,34 +1,26 @@
 {
   "fill" : {
     "linear-gradient" : [
-      "extended-srgb:0.34510,0.33725,0.83922,1.00000",
-      "extended-srgb:0.00000,0.78039,0.74510,1.00000"
+      "extended-srgb:0.07059,0.23137,0.82353,1.00000",
+      "extended-srgb:0.00000,0.83529,0.90196,1.00000"
     ],
     "orientation" : {
       "start" : {
-        "x" : 0.5,
+        "x" : 0.38,
         "y" : 0
       },
       "stop" : {
-        "x" : 0.5,
-        "y" : 0.7
+        "x" : 0.82,
+        "y" : 0.88
       }
     }
   },
   "groups" : [
     {
-      "blur-material" : null,
       "layers" : [
         {
-          "image-name" : "app-icon.svg",
-          "name" : "app-icon",
-          "position" : {
-            "scale" : 4,
-            "translation-in-points" : [
-              20,
-              24
-            ]
-          }
+          "image-name" : "Detail.svg",
+          "name" : "Detail"
         }
       ],
       "lighting-specializations" : [
@@ -40,13 +32,92 @@
           "value" : "individual"
         }
       ],
+      "name" : "Detail",
       "shadow" : {
         "kind" : "neutral",
-        "opacity" : 0.5
+        "opacity" : 0.3
       },
       "translucency" : {
         "enabled" : true,
-        "value" : 0.5
+        "value" : 0.1
+      }
+    },
+    {
+      "layers" : [
+        {
+          "image-name" : "Next.svg",
+          "name" : "Next"
+        }
+      ],
+      "lighting-specializations" : [
+        {
+          "value" : "combined"
+        },
+        {
+          "idiom" : "square",
+          "value" : "individual"
+        }
+      ],
+      "name" : "Next",
+      "shadow" : {
+        "kind" : "neutral",
+        "opacity" : 0.3
+      },
+      "translucency" : {
+        "enabled" : true,
+        "value" : 0.1
+      }
+    },
+    {
+      "layers" : [
+        {
+          "image-name" : "Child.svg",
+          "name" : "Child"
+        }
+      ],
+      "lighting-specializations" : [
+        {
+          "value" : "combined"
+        },
+        {
+          "idiom" : "square",
+          "value" : "individual"
+        }
+      ],
+      "name" : "Child",
+      "shadow" : {
+        "kind" : "neutral",
+        "opacity" : 0.3
+      },
+      "translucency" : {
+        "enabled" : true,
+        "value" : 0.1
+      }
+    },
+    {
+      "layers" : [
+        {
+          "image-name" : "Parent.svg",
+          "name" : "Parent"
+        }
+      ],
+      "lighting-specializations" : [
+        {
+          "value" : "combined"
+        },
+        {
+          "idiom" : "square",
+          "value" : "individual"
+        }
+      ],
+      "name" : "Parent",
+      "shadow" : {
+        "kind" : "neutral",
+        "opacity" : 0.3
+      },
+      "translucency" : {
+        "enabled" : true,
+        "value" : 0.1
       }
     }
   ],
