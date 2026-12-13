@@ -500,6 +500,53 @@ final class TodoListActionModuleEditorActionsTests: XCTestCase {
         XCTAssertFalse(store.canUndo)
     }
 
+    func testFilteredBackspaceReturnsToVisiblePreviousRowAndDeletesFullGroup() {
+        let store = TodoStore.shared
+        let (rows, section) = outline([(0, false), (1, true), (0, false), (1, true), (0, false)], focus: 2)
+        let ids = rows.map(\.id)
+        selectionManager.hidesCompletedItems = true
+        let actions = makeModule(store: store).editorEntry
+        XCTAssertTrue(actions.deletePressed(ids[2]))
+        XCTAssertEqual(store.items(in: section.destination).map(\.id), [ids[0], ids[1], ids[4]])
+        XCTAssertEqual(selectionManager.focusedItemId, ids[0])
+        XCTAssertTrue(selectionManager.focusesText)
+        XCTAssertTrue(store.undo())
+        XCTAssertEqual(store.items(in: section.destination).map(\.id), ids)
+        XCTAssertEqual(selectionManager.focusedItemId, ids[2])
+        XCTAssertFalse(store.canUndo)
+        XCTAssertTrue(store.redo())
+        XCTAssertEqual(selectionManager.focusedItemId, ids[0])
+        XCTAssertEqual(selectionManager.selectedItemIds, [ids[0]])
+    }
+
+    func testFilteredBackspaceAtEndSkipsHiddenChildAndRestoresTextFocus() {
+        let (rows, _) = outline([(0, false), (1, true), (0, false)], focus: 2)
+        selectionManager.hidesCompletedItems = true
+        XCTAssertTrue(makeModule(store: .shared).editorEntry.deletePressed(rows[2].id))
+        XCTAssertEqual(selectionManager.focusedItemId, rows[0].id)
+        XCTAssertEqual(selectionManager.lastSelectedId, rows[0].id)
+        XCTAssertTrue(selectionManager.focusesText)
+    }
+
+    func testFilteredBackspaceSkipsParentThatOnlyBecomesHiddenAfterDeletion() {
+        let (rows, _) = outline([(0, true), (1, false), (0, true), (0, false)], focus: 1, kind: .longTermUrgent)
+        selectionManager.hidesCompletedItems = true
+        XCTAssertTrue(makeModule(store: .shared).editorEntry.deletePressed(rows[1].id))
+        XCTAssertEqual(selectionManager.focusedItemId, rows[3].id)
+        XCTAssertTrue(selectionManager.focusesText)
+    }
+
+    func testFilteredMultiDeleteWithNoVisibleSurvivorClearsFocus() {
+        let (rows, _) = outline([(0, true), (0, false), (0, false)], focus: 1)
+        selectionManager.hidesCompletedItems = true
+        selectionManager.configureSelection(focusedItemId: .some(rows[1].id), selectedItemIds: [rows[1].id, rows[2].id])
+        XCTAssertTrue(makeModule(store: .shared).editorEntry.deletePressed(rows[1].id))
+        XCTAssertNil(selectionManager.focusedItemId)
+        XCTAssertTrue(selectionManager.selectedItemIds.isEmpty)
+        XCTAssertTrue(TodoStore.shared.undo())
+        XCTAssertEqual(selectionManager.selectedItemIds, [rows[1].id, rows[2].id])
+    }
+
     func testFilteredTabIndentsUnderVisibleSiblingAndUndoesAsOneEdit() {
         let store = TodoStore.shared
         let (items, section) = outline([(0, false), (1, false), (1, true), (1, false), (0, false)], focus: 3)

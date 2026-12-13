@@ -84,6 +84,31 @@ final class todo_blockUITests: XCTestCase {
     }
 
     @MainActor
+    func testFilteredBackspaceKeepsEditingTheVisibleParent() throws {
+        let (app, alpha, beta, gamma) = try filteredList()
+        beta.click()
+        app.typeKey(.tab, modifierFlags: [])
+        app.typeKey(.return, modifierFlags: .command)
+        XCTAssertTrue(beta.waitForNonExistence(timeout: 3))
+
+        gamma.click()
+        app.typeKey("a", modifierFlags: .command)
+        app.typeKey(.delete, modifierFlags: [])
+        let titles = app.todoMainWindow().descendants(matching: .textView).matching(identifier: "todo-title")
+        XCTAssertTrue(gamma.waitForNonExistence(timeout: 3))
+        XCTAssertEqual(titles.count, 2)
+        app.typeKey(.delete, modifierFlags: [])
+        XCTAssertEqual(titles.count, 1)
+        XCTAssertTrue(alpha.exists)
+        // 不再点选，直接输入。仅有行选择而没有文本焦点时，文字不会进入 Alpha。
+        app.typeKey("7", modifierFlags: [])
+        let edited = titles.matching(NSPredicate(format: "value CONTAINS %@", "7")).firstMatch
+        XCTAssertTrue(edited.waitForExistence(timeout: 3))
+        XCTAssertTrue((edited.value as? String)?.replacingOccurrences(of: "7", with: "") == "Alpha")
+        XCTAssertFalse(beta.exists)
+    }
+
+    @MainActor
     func testLaunchPerformance() throws {
         let app = try makeIsolatedTodoApp()
         measure(metrics: [XCTApplicationLaunchMetric()]) {
