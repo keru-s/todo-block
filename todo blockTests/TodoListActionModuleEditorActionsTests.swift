@@ -379,10 +379,8 @@ final class TodoListActionModuleEditorActionsTests: XCTestCase {
         let tail = store.createItem(title: "丁", dayDate: day, afterItem: c)
         hidden.isCompleted = true
         tail.isCompleted = true
-        let section = TodoEditorSectionSnapshot(
-            section: DaySection(date: day), items: store.items(for: day), selectionManager: selectionManager
-        )
-        let actions = makeModule(store: store).editorEntry.navigatingVisibleRows(in: [section.hidingCompleted()])
+        selectionManager.hidesCompletedItems = true
+        let actions = makeModule(store: store).editorEntry
         selectionManager.configureSelection(focusedItemId: .some(a.id), selectedItemIds: [a.id])
         store.undoManager.clear()
         actions.moveFocus(a.id, .down, 1, 18)
@@ -394,14 +392,119 @@ final class TodoListActionModuleEditorActionsTests: XCTestCase {
         XCTAssertEqual(selectionManager.focusedItemId, a.id)
         XCTAssertEqual(selectionManager.cursorPosition, 0)
         XCTAssertFalse(store.canUndo)
-        makeModule(store: store).editorEntry.moveFocus(a.id, .down, 0, nil)
+        selectionManager.hidesCompletedItems = false
+        actions.moveFocus(a.id, .down, 0, nil)
         XCTAssertEqual(selectionManager.focusedItemId, hidden.id)
+    }
+
+    func testFilteredMoveAtLastVisibleChildHasNoTargetForEditorShortcutOrMenu() {
+        let store = TodoStore.shared
+        let (rows, section) = outline([(0, false), (1, false), (0, true)], focus: 1, title: "B")
+        let module = makeModule(store: store)
+        selectionManager.hidesCompletedItems = true
+        let actions = module.editorEntry
+        let before = TodoSelectionState(selectionManager: selectionManager)
+        XCTAssertEqual(module.keyboardMoveAvailability(itemId: rows[1].id, direction: .down), .unavailable(nil))
+        XCTAssertEqual(module.commandAvailability(.moveDown), .unavailable(nil))
+        actions.moveItemByKeyboard(rows[1].id, .down)
+        XCTAssertEqual(module.perform(.moveDown, invocation: .keyboardShortcut), .noChange)
+        XCTAssertEqual(module.perform(.moveDown), .noChange)
+        XCTAssertEqual(store.items(in: section.destination).map(\.id), rows.map(\.id))
+        XCTAssertEqual(TodoSelectionState(selectionManager: selectionManager), before)
+        XCTAssertFalse(store.canUndo)
+
+        // 恢复显示后沿用旧规则，子项可以下移到下一组。
+        selectionManager.hidesCompletedItems = false
+        XCTAssertEqual(module.commandAvailability(.moveDown), .available)
+        XCTAssertEqual(module.perform(.moveDown), .performed)
+        XCTAssertEqual(store.items(in: section.destination).map(\.id), [0, 2, 1].map { rows[$0].id })
+    }
+
+    func testFilteredMenuDoesNotPartiallyMoveAMultiSelectionAtVisibleBoundary() {
+        let store = TodoStore.shared
+        let (rows, section) = outline([(0, false), (0, false), (0, false), (0, true)], focus: 0)
+        selectionManager.hidesCompletedItems = true
+        selectionManager.configureSelection(focusedItemId: .some(rows[0].id), selectedItemIds: [rows[0].id, rows[2].id])
+        let module = makeModule(store: store)
+        XCTAssertEqual(module.commandAvailability(.moveDown), .unavailable(nil))
+        XCTAssertEqual(module.perform(.moveDown), .noChange)
+        XCTAssertEqual(store.items(in: section.destination).map(\.id), rows.map(\.id))
+        XCTAssertFalse(store.canUndo)
+        XCTAssertEqual(module.keyboardMoveAvailability(itemId: rows[0].id, direction: .down), .available)
+    }
+
+    func testFilteredMoveSkipsHiddenBranchesInBothDirectionsAndCarriesHiddenChildren() {
+        let store = TodoStore.shared
+        let (rows, section) = outline([
+            (0, true), (0, false), (1, true), (0, true), (1, true), (0, false), (1, true)
+        ], focus: 1, kind: .longTermImportant)
+        let module = makeModule(store: store)
+        selectionManager.hidesCompletedItems = true
+        let actions = module.editorEntry
+        func ids() -> [UUID] { store.items(in: section.destination).map(\.id) }
+
+        XCTAssertEqual(module.commandAvailability(.moveUp), .unavailable(nil))
+        XCTAssertEqual(module.keyboardMoveAvailability(itemId: rows[1].id, direction: .down), .available)
+        actions.moveItemByKeyboard(rows[1].id, .down)
+        XCTAssertEqual(ids(), [0, 3, 4, 5, 6, 1, 2].map { rows[$0].id })
+        XCTAssertTrue(store.undo())
+        XCTAssertEqual(ids(), rows.map(\.id))
+        XCTAssertFalse(store.canUndo)
+
+        selectionManager.restore(TodoSelectionState(focusing: rows[5].id))
+        XCTAssertEqual(module.perform(.moveUp), .performed)
+        XCTAssertEqual(ids(), [0, 5, 6, 1, 2, 3, 4].map { rows[$0].id })
+        XCTAssertEqual(module.commandAvailability(.moveUp), .unavailable(nil))
+        XCTAssertTrue(store.undo())
+        XCTAssertEqual(ids(), rows.map(\.id))
+    }
+
+    func testFilteredMoveUpCannotGiveAnOpenChildToAPrecedingHiddenParent() {
+        let store = TodoStore.shared
+        let (rows, section) = outline([(0, false), (0, true), (0, false), (1, false)], focus: 3)
+        let module = makeModule(store: store)
+        selectionManager.hidesCompletedItems = true
+        let actions = module.editorEntry
+        actions.moveItemByKeyboard(rows[3].id, .up)
+        let moved = store.items(in: section.destination)
+        XCTAssertEqual(moved.map(\.id), [0, 3, 1, 2].map { rows[$0].id })
+        XCTAssertEqual(TodoHierarchyBlockEngine.block(startingAt: 0, in: moved)?.itemIds, [rows[0].id, rows[3].id])
+    }
+
+    func testFilteredMoveToFirstRowKeepsHiddenAndOpenSiblingsAtSameDepth() {
+        let store = TodoStore.shared
+        let (rows, section) = outline([(0, false), (1, false), (2, true), (2, false)], focus: 1)
+        selectionManager.hidesCompletedItems = true
+        let module = makeModule(store: store)
+        XCTAssertEqual(module.perform(.moveUp), .performed)
+        let moved = store.items(in: section.destination)
+        XCTAssertEqual(moved.map(\.id), [1, 2, 3, 0].map { rows[$0].id })
+        XCTAssertEqual(TodoHierarchyBlockEngine.normalizedIndentLevels(in: moved), [0, 1, 1, 0])
+        XCTAssertEqual(selectionManager.visibleItems(in: moved).map(\.id), [1, 3, 0].map { rows[$0].id })
+        XCTAssertTrue(store.undo())
+        XCTAssertEqual(rows.map(\.indentLevel), [0, 1, 2, 2])
+    }
+
+    func testFilteredMovePastSkippedLevelCannotAdoptThatRowUnderHiddenChild() {
+        let store = TodoStore.shared
+        let (rows, section) = outline([(0, false), (3, false), (1, false), (2, true)], focus: 2)
+        selectionManager.hidesCompletedItems = true
+        let module = makeModule(store: store)
+        XCTAssertEqual(module.perform(.moveUp, invocation: .keyboardShortcut), .performed)
+        let moved = store.items(in: section.destination)
+        XCTAssertEqual(moved.map(\.id), [0, 2, 3, 1].map { rows[$0].id })
+        XCTAssertEqual(TodoHierarchyBlockEngine.normalizedIndentLevels(in: moved), [0, 1, 2, 1])
+        XCTAssertEqual(selectionManager.visibleItems(in: moved).map(\.id), [0, 2, 1].map { rows[$0].id })
+        XCTAssertTrue(store.undo())
+        XCTAssertEqual(rows.map(\.indentLevel), [0, 3, 1, 2])
+        XCTAssertFalse(store.canUndo)
     }
 
     func testFilteredTabIndentsUnderVisibleSiblingAndUndoesAsOneEdit() {
         let store = TodoStore.shared
-        let (items, section) = tabList([(0, false), (1, false), (1, true), (1, false), (0, false)], focus: 3)
-        let actions = makeModule(store: store).editorEntry.navigatingVisibleRows(in: [section.hidingCompleted()])
+        let (items, section) = outline([(0, false), (1, false), (1, true), (1, false), (0, false)], focus: 3)
+        selectionManager.hidesCompletedItems = true
+        let actions = makeModule(store: store).editorEntry
         let original = items.map(\.id)
         let selection = TodoSelectionState(selectionManager: selectionManager)
         let hidden = TodoItemSnapshot(from: items[2])
@@ -430,10 +533,11 @@ final class TodoListActionModuleEditorActionsTests: XCTestCase {
 
     func testFilteredTabPreservesSelectedTextAcrossUndoAndRedo() {
         let store = TodoStore.shared
-        let (items, section) = tabList([(0, false), (0, true), (0, false)], focus: 2, title: "布置设计海报")
+        let (items, section) = outline([(0, false), (0, true), (0, false)], focus: 2, title: "布置设计海报")
         selectionManager.configureSelection(cursorPosition: 1, textSelectionLength: 2)
         let expected = TodoSelectionState(selectionManager: selectionManager)
-        let actions = makeModule(store: store).editorEntry.navigatingVisibleRows(in: [section.hidingCompleted()])
+        selectionManager.hidesCompletedItems = true
+        let actions = makeModule(store: store).editorEntry
 
         actions.indent(items[2].id)
 
@@ -447,8 +551,9 @@ final class TodoListActionModuleEditorActionsTests: XCTestCase {
 
     func testConsecutiveFilteredTabsUseCurrentLevelsBeforeTheNextRender() {
         let store = TodoStore.shared
-        let (items, section) = tabList([(0, false), (1, true), (0, false)], focus: 2)
-        let actions = makeModule(store: store).editorEntry.navigatingVisibleRows(in: [section.hidingCompleted()])
+        let (items, section) = outline([(0, false), (1, true), (0, false)], focus: 2)
+        selectionManager.hidesCompletedItems = true
+        let actions = makeModule(store: store).editorEntry
 
         actions.indent(items[2].id)
         actions.indent(items[2].id)
@@ -462,7 +567,7 @@ final class TodoListActionModuleEditorActionsTests: XCTestCase {
 
     func testFilteredTabCannotMakeAHiddenSkippedLevelTheParent() throws {
         let store = TodoStore.shared
-        let (rows, section) = tabList([(0, false), (0, false), (0, false)], focus: 2, title: "C")
+        let (rows, section) = outline([(0, false), (0, false), (0, false)], focus: 2, title: "C")
         let entry = makeModule(store: store).editorEntry
         entry.indent(rows[1].id)
         entry.indent(rows[1].id)
@@ -473,10 +578,10 @@ final class TodoListActionModuleEditorActionsTests: XCTestCase {
         ).hidingCompleted()
         XCTAssertEqual(filtered.items.map(\.id), [rows[0].id, rows[2].id])
         store.undoManager.clear()
-        let actions = entry.navigatingVisibleRows(in: [filtered])
+        selectionManager.hidesCompletedItems = true
 
-        actions.indent(rows[2].id)
-        actions.indent(rows[2].id)
+        entry.indent(rows[2].id)
+        entry.indent(rows[2].id)
 
         let result = store.items(in: section.destination)
         XCTAssertEqual(result.map(\.id), rows.map(\.id))
@@ -491,8 +596,9 @@ final class TodoListActionModuleEditorActionsTests: XCTestCase {
 
     func testConsecutiveFilteredTabsCanReachAVisibleParentPastAHiddenBranch() {
         let store = TodoStore.shared
-        let (items, section) = tabList([(0, false), (1, false), (1, true), (0, false)], focus: 3)
-        let actions = makeModule(store: store).editorEntry.navigatingVisibleRows(in: [section.hidingCompleted()])
+        let (items, section) = outline([(0, false), (1, false), (1, true), (0, false)], focus: 3)
+        selectionManager.hidesCompletedItems = true
+        let actions = makeModule(store: store).editorEntry
 
         actions.indent(items[3].id)
         actions.indent(items[3].id)
@@ -508,8 +614,9 @@ final class TodoListActionModuleEditorActionsTests: XCTestCase {
 
     func testFilteredTabWithoutVisibleSiblingDoesNotRevealAHiddenParent() {
         let store = TodoStore.shared
-        let (items, section) = tabList([(0, true), (0, false), (1, true), (1, false)], focus: 3)
-        let actions = makeModule(store: store).editorEntry.navigatingVisibleRows(in: [section.hidingCompleted()])
+        let (items, section) = outline([(0, true), (0, false), (1, true), (1, false)], focus: 3)
+        selectionManager.hidesCompletedItems = true
+        let actions = makeModule(store: store).editorEntry
         actions.indent(items[3].id)
         selectionManager.restore(TodoSelectionState(focusing: items[1].id))
         actions.indent(items[1].id)
@@ -520,10 +627,11 @@ final class TodoListActionModuleEditorActionsTests: XCTestCase {
 
     func testFilteredTabMovesLongTermSubtreePastHiddenSiblingsButAfterExistingChildren() {
         let store = TodoStore.shared
-        let (items, section) = tabList([
+        let (items, section) = outline([
             (0, false), (1, true), (0, true), (1, true), (0, true), (0, false), (1, false), (2, true), (0, false)
         ], focus: 5, kind: .longTermImportant)
-        let actions = makeModule(store: store).editorEntry.navigatingVisibleRows(in: [section.hidingCompleted()])
+        selectionManager.hidesCompletedItems = true
+        let actions = makeModule(store: store).editorEntry
         actions.indent(items[5].id)
 
         let moved = store.items(in: section.destination)
@@ -537,10 +645,11 @@ final class TodoListActionModuleEditorActionsTests: XCTestCase {
 
     func testFilteredTabRespectsMaxDepthOfEntireSubtree() {
         let store = TodoStore.shared
-        let (items, section) = tabList([
+        let (items, section) = outline([
             (0, false), (0, true), (0, false), (1, false), (2, false), (3, false), (4, true)
         ], focus: 2)
-        let actions = makeModule(store: store).editorEntry.navigatingVisibleRows(in: [section.hidingCompleted()])
+        selectionManager.hidesCompletedItems = true
+        let actions = makeModule(store: store).editorEntry
         actions.indent(items[2].id)
         XCTAssertEqual(store.items(in: section.destination).map(\.id), items.map(\.id))
         XCTAssertEqual(items.map(\.indentLevel), [0, 0, 0, 1, 2, 3, 4])
@@ -549,7 +658,7 @@ final class TodoListActionModuleEditorActionsTests: XCTestCase {
 
     func testTabKeepsOriginalOrderWhenThePrecedingCompletedItemIsShown() {
         let store = TodoStore.shared
-        let (items, section) = tabList([(0, false), (0, true), (0, false)], focus: 2)
+        let (items, section) = outline([(0, false), (0, true), (0, false)], focus: 2)
         let actions = makeModule(store: store).editorEntry
         actions.indent(items[2].id)
         XCTAssertEqual(store.items(in: section.destination).map(\.id), items.map(\.id))
@@ -558,7 +667,7 @@ final class TodoListActionModuleEditorActionsTests: XCTestCase {
         XCTAssertEqual(items.map(\.indentLevel), [0, 0, 0])
     }
 
-    private func tabList(
+    private func outline(
         _ rows: [(level: Int, done: Bool)], focus: Int, kind: TodoContainerKind = .scheduled, title: String = ""
     ) -> ([TodoItem], TodoEditorSectionSnapshot) {
         let store = TodoStore.shared

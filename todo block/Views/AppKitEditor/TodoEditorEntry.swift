@@ -67,10 +67,9 @@ struct TodoEditorEntry {
     private let deletePressedAction: (UUID, TodoTextSelection) -> Bool
     private let prepareItemDragAction: (UUID) -> Bool
     private let toggleCompletedAction: (UUID) -> Void
-    private let indentAction: (UUID, Set<UUID>) -> Void
-    private var filteredSections: [TodoEditorSectionSnapshot] = []
+    private let indentAction: (UUID) -> Void
     private let outdentAction: (UUID) -> Void
-    private var moveFocusAction: (UUID, TodoEditorFocusMoveDirection, Int, CGFloat?) -> Void
+    private let moveFocusAction: (UUID, TodoEditorFocusMoveDirection, Int, CGFloat?) -> Void
     private let moveItemByKeyboardAction: (UUID, TodoParentChildGroupMoveDirection) -> Void
     private let moveDraggedItemAction: (UUID, TodoDropDestination, Int, Int) -> Void
     private let moveDraggedItemToSidebarAction: (UUID, SidebarDestination) -> Void
@@ -111,7 +110,7 @@ struct TodoEditorEntry {
         deletePressed: @escaping (UUID, TodoTextSelection) -> Bool,
         prepareItemDrag: @escaping (UUID) -> Bool,
         toggleCompleted: @escaping (UUID) -> Void,
-        indent: @escaping (UUID, Set<UUID>) -> Void,
+        indent: @escaping (UUID) -> Void,
         outdent: @escaping (UUID) -> Void,
         moveFocus: @escaping (UUID, TodoEditorFocusMoveDirection, Int, CGFloat?) -> Void,
         moveItemByKeyboard: @escaping (UUID, TodoParentChildGroupMoveDirection) -> Void,
@@ -157,26 +156,6 @@ struct TodoEditorEntry {
         return copy
     }
 
-    /// 过滤时只从可见行确定缩进目标和焦点，操作仍由原列表执行。
-    func navigatingVisibleRows(in sections: [TodoEditorSectionSnapshot]) -> Self {
-        guard sections.contains(where: { $0.allItems.count != $0.items.count }) else { return self }
-        var copy = self
-        copy.filteredSections = sections
-        copy.moveFocusAction = { id, direction, cursor, horizontalOffset in
-            for section in sections {
-                guard let index = section.items.firstIndex(where: { $0.id == id }) else { continue }
-                let step = direction == .up ? -1 : 1
-                let target = index + step
-                guard section.items.indices.contains(target) else { return }
-                let origin = section.sourceIndex(forVisibleIndex: target) - step
-                guard section.allItems.indices.contains(origin) else { return }
-                moveFocusAction(section.allItems[origin].id, direction, cursor, horizontalOffset)
-                return
-            }
-        }
-        return copy
-    }
-
     /// 只读入口显式拒绝所有编辑器动作；视图同时关闭编辑控件。
     static let readOnly = TodoEditorEntry(
         access: .readOnly,
@@ -198,7 +177,7 @@ struct TodoEditorEntry {
         deletePressed: { _, _ in false },
         prepareItemDrag: { _ in false },
         toggleCompleted: { _ in },
-        indent: { _, _ in },
+        indent: { _ in },
         outdent: { _ in },
         moveFocus: { _, _, _, _ in },
         moveItemByKeyboard: { _, _ in },
@@ -344,7 +323,7 @@ struct TodoEditorEntry {
     func indent(_ itemId: UUID) {
         guard access.isEditable, allowsAction() else { return }
         beforeExplicitAction()
-        indentAction(itemId, filteredSections.hiddenItemIDs)
+        indentAction(itemId)
     }
 
     func outdent(_ itemId: UUID) {

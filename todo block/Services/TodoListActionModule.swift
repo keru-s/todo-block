@@ -184,12 +184,14 @@ final class TodoListActionModule {
                 guard claimCurrentList() else { return }
                 _ = toggleCompleted(itemId: itemId)
             },
-            indent: { [self] itemId, hiddenIDs in
+            indent: { [self] itemId in
                 guard claimCurrentList(),
                       let item = self.store.todoItemsCache[itemId]
                 else { return }
                 prepareForExternalAction()
-                store.indentItem(item, skipping: hiddenIDs, selectionManager: selectionManager)
+                store.indentItem(
+                    item, hidingCompleted: selectionManager.hidesCompletedItems, selectionManager: selectionManager
+                )
             },
             outdent: { [self] itemId in
                 guard claimCurrentList(),
@@ -750,7 +752,7 @@ final class TodoListActionModule {
         horizontalOffset: CGFloat?
     ) {
         guard let item = store.todoItemsCache[itemId] else { return }
-        let items = store.items(in: store.destination(for: item))
+        let items = selectionManager.visibleItems(in: store.items(in: store.destination(for: item)))
         let focusedItemIdBeforeMove = selectionManager.focusedItemId
         switch direction {
         case .up:

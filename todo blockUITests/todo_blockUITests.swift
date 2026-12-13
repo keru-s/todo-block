@@ -19,7 +19,7 @@ final class todo_blockUITests: XCTestCase {
     }
 
     @MainActor
-    private func checkFilteredTab(previousTabCount: Int) throws {
+    private func filteredList() throws -> (XCUIApplication, XCUIElement, XCUIElement, XCUIElement) {
         continueAfterFailure = false
         // 启动参数仅对本进程生效，不改用户的显示偏好。
         let app = try makeIsolatedTodoApp(arguments: ["-showsCompletedInMainWindow", "NO", "-UITestSeedCopyMarkdown"])
@@ -29,11 +29,14 @@ final class todo_blockUITests: XCTestCase {
         func row(_ title: String) -> XCUIElement {
             titles.matching(NSPredicate(format: "value == %@", title)).firstMatch
         }
-        let alpha = row("Alpha")
-        let beta = row("Beta")
         let gamma = row("Gamma")
         XCTAssertTrue(gamma.waitForExistence(timeout: 10))
+        return (app, row("Alpha"), row("Beta"), gamma)
+    }
 
+    @MainActor
+    private func checkFilteredTab(previousTabCount: Int) throws {
+        let (app, alpha, beta, gamma) = try filteredList()
         beta.click()
         for _ in 0..<previousTabCount {
             app.typeKey(.tab, modifierFlags: [])
@@ -53,6 +56,31 @@ final class todo_blockUITests: XCTestCase {
         app.typeKey("z", modifierFlags: .command)
         XCTAssertEqual(gamma.frame.minX, alpha.frame.minX, accuracy: 1)
         XCTAssertFalse(beta.exists)
+    }
+
+    @MainActor
+    func testFilteredLastChildCannotMoveIntoAHiddenRootByMenuOrShortcut() throws {
+        let (app, alpha, beta, gamma) = try filteredList()
+        beta.click()
+        app.typeKey(.tab, modifierFlags: [])
+        XCTAssertGreaterThan(beta.frame.minX, alpha.frame.minX)
+        gamma.click()
+        app.typeKey(.return, modifierFlags: .command)
+        XCTAssertTrue(gamma.waitForNonExistence(timeout: 3))
+        beta.click()
+        let position = beta.frame.origin
+        let menu = app.menuBars.menuBarItems["排序"]
+        menu.click()
+        let up = menu.menuItems["上移当前待办"]
+        let down = menu.menuItems["下移当前待办"]
+        XCTAssertTrue(down.waitForExistence(timeout: 3))
+        XCTAssertTrue(up.isEnabled)
+        XCTAssertFalse(down.isEnabled)
+        app.typeKey(.escape, modifierFlags: [])
+        app.typeKey(.downArrow, modifierFlags: .command)
+        XCTAssertFalse(gamma.exists)
+        XCTAssertEqual(beta.frame.minY, position.y, accuracy: 1)
+        XCTAssertEqual(beta.frame.minX, position.x, accuracy: 1)
     }
 
     @MainActor

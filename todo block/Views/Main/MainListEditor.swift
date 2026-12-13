@@ -16,9 +16,7 @@ struct MainListEditor<Trailing: View>: View {
         TodoEditorRepresentable(
             sections: presented,
             emptyTitle: emptyTitle,
-            editorEntry: showsCompleted
-                ? participation.editorEntry
-                : participation.editorEntry.navigatingVisibleRows(in: presented),
+            editorEntry: participation.editorEntry,
             revealRequest: participation.visibleHistoryRevealRequest
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -32,6 +30,9 @@ struct MainListEditor<Trailing: View>: View {
                     trailing
                 }
             }
+        }
+        .onChange(of: showsCompleted, initial: true) { _, show in
+            selection.hidesCompletedItems = !show
         }
         .onChange(of: correction, initial: true) { _, state in
             if let state { selection.restore(state) }

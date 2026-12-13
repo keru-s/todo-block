@@ -552,34 +552,22 @@ final class TodoParentChildGroupMoveModule {
             snapshots.map(\.indentLevel),
             baseIndentLevel: 0
         )
+        // 菜单与快捷键共用此计划。只从可见分支选目标，移动范围仍包含完整子树。
+        let hidden = selectionManager.hidesCompletedItems
+            ? TodoHierarchyBlockEngine.hiddenCompletedIndices(normalizedLevels: indentLevels) {
+                snapshots[$0].isCompleted
+            }
+            : IndexSet()
+        guard !hidden.contains(currentIndex) else { return nil }
         let movingRange = blockRange(startingAt: currentIndex, indentLevels: indentLevels)
         let rootIndentLevel = indentLevels[currentIndex]
-        let targetInsertIndex: Int
-
-        switch direction {
-        case .up:
-            guard movingRange.lowerBound > 0 else { return nil }
-            var precedingStart = movingRange.lowerBound - 1
-            while precedingStart > 0, indentLevels[precedingStart] > rootIndentLevel {
-                precedingStart -= 1
-            }
-            targetInsertIndex = precedingStart
-        case .down:
-            let nextBlockStart = movingRange.upperBound
-            guard snapshots.indices.contains(nextBlockStart) else { return nil }
-            if rootIndentLevel > indentLevels[nextBlockStart] {
-                targetInsertIndex = nextBlockStart + 1
-            } else {
-                targetInsertIndex = blockRange(
-                    startingAt: nextBlockStart,
-                    indentLevels: indentLevels
-                ).upperBound
-            }
-        }
+        guard let targetInsertIndex = stepInsertionIndex(
+            direction: direction, movingRange: movingRange, indentLevels: indentLevels, hidden: hidden
+        ) else { return nil }
 
         let movingSnapshots = movingRange.map { snapshots[$0] }
         let movingIds = Set(movingSnapshots.map(\.id))
-        let remainingSnapshots = snapshots.filter { movingIds.contains($0.id) == false }
+        var remainingSnapshots = snapshots.filter { movingIds.contains($0.id) == false }
         let removedBeforeInsert = snapshots.prefix(targetInsertIndex).reduce(into: 0) {
             count, snapshot in
             if movingIds.contains(snapshot.id) {
@@ -614,13 +602,52 @@ final class TodoParentChildGroupMoveModule {
             stepSize = 0.001
         }
 
+        // 移到较浅的位置时整组平移，避免子项间的同级关系变成父子关系。
+        let maximumRootLevel = targetInsertIndex == 0 ? 0 : indentLevels[targetInsertIndex - 1] + 1
+        let reduction = hidden.intersects(integersIn: movingRange) ? max(0, rootIndentLevel - maximumRootLevel) : 0
         let movedSnapshots = movingSnapshots.enumerated().map { offset, snapshot in
             snapshot.replacing(
-                indentLevel: indentLevels[movingRange.lowerBound + offset],
+                indentLevel: indentLevels[movingRange.lowerBound + offset] - reduction,
                 sortOrder: baseSortOrder + Double(offset) * stepSize
             )
         }
+        // 原来跳级的邻行紧接隐藏子项时，仅在层级会变深时保住它原有的归属。
+        if hidden.contains(movingRange.upperBound - 1), snapshots.indices.contains(targetInsertIndex) {
+            let next = snapshots[targetInsertIndex]
+            let level = indentLevels[targetInsertIndex]
+            if next.indentLevel > level, let last = movedSnapshots.last, last.indentLevel >= level {
+                remainingSnapshots[adjustedInsertIndex] = next.replacing(indentLevel: level)
+            }
+        }
         return (remainingSnapshots + movedSnapshots).sorted { $0.sortOrder < $1.sortOrder }
+    }
+
+    private func stepInsertionIndex(
+        direction: TodoParentChildGroupMoveDirection,
+        movingRange: Range<Int>,
+        indentLevels: [Int],
+        hidden: IndexSet
+    ) -> Int? {
+        let currentIndex = movingRange.lowerBound
+        let rootIndentLevel = indentLevels[currentIndex]
+        switch direction {
+        case .up:
+            guard let previous = (0..<currentIndex).last(where: {
+                !hidden.contains($0) && indentLevels[$0] <= rootIndentLevel
+            }) else { return nil }
+            // 子项移到可见分支之前时，不能落到该分支上方被隐藏的父项下面。
+            var start = previous
+            while start > 0, hidden.contains(start - 1) { start -= 1 }
+            return (start..<previous).first { indentLevels[$0] < rootIndentLevel } ?? previous
+        case .down:
+            guard let nextBlockStart = (movingRange.upperBound..<indentLevels.count).first(where: {
+                !hidden.contains($0)
+            }) else { return nil }
+            if rootIndentLevel > indentLevels[nextBlockStart] {
+                return nextBlockStart + 1
+            }
+            return blockRange(startingAt: nextBlockStart, indentLevels: indentLevels).upperBound
+        }
     }
 
     private func blockRange(

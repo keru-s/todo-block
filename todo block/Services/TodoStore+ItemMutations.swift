@@ -539,10 +539,10 @@ extension TodoStore {
 
     func indentItem(
         _ item: TodoItem,
-        skipping hiddenIDs: Set<UUID> = [],
+        hidingCompleted: Bool = false,
         selectionManager: SelectionManager? = nil
     ) {
-        changeIndent(of: item, requestedDelta: 1, skipping: hiddenIDs, selectionManager: selectionManager)
+        changeIndent(of: item, requestedDelta: 1, hidingCompleted: hidingCompleted, selectionManager: selectionManager)
     }
 
     func outdentItem(_ item: TodoItem, selectionManager: SelectionManager? = nil) {
@@ -552,7 +552,7 @@ extension TodoStore {
     private func changeIndent(
         of item: TodoItem,
         requestedDelta: Int,
-        skipping hiddenIDs: Set<UUID> = [],
+        hidingCompleted: Bool = false,
         selectionManager: SelectionManager?
     ) {
         let destinationItems = items(in: destination(for: item))
@@ -578,18 +578,20 @@ extension TodoStore {
         var newSnapshots = oldSnapshots.enumerated().map { offset, snapshot in
             snapshot.replacing(indentLevel: blockIndentLevels[offset] + appliedDelta)
         }
-        if !hiddenIDs.isEmpty {
-            // 连按 Tab 时视图可能尚未刷新。只从视图接收隐藏范围，父项按当前层级查找。
-            guard !hiddenIDs.contains(item.id) else { return }
-            let preceding = destinationItems[..<itemIndex]
-            let lastVisible = preceding.lastIndex { !hiddenIDs.contains($0.id) }
-            let gap = preceding[(lastVisible.map { $0 + 1 } ?? 0)...]
+        if hidingCompleted {
+            // 连按 Tab 时视图可能尚未刷新。隐藏范围和父项都按当前顺序与层级查找。
             let levels = TodoHierarchyBlockEngine.normalizedIndentLevels(in: destinationItems)
+            let hidden = TodoHierarchyBlockEngine.hiddenCompletedIndices(normalizedLevels: levels) {
+                destinationItems[$0].isCompleted
+            }
+            guard !hidden.contains(itemIndex) else { return }
+            let preceding = destinationItems[..<itemIndex]
+            let lastVisible = preceding.indices.last { !hidden.contains($0) }
+            let gap = preceding[(lastVisible.map { $0 + 1 } ?? 0)...]
             if let target = gap.indices.first(where: { levels[$0] <= block.rootIndentLevel }) {
                 guard let lastVisible,
                       let parent = (0...lastVisible).last(where: { levels[$0] <= block.rootIndentLevel }),
-                      levels[parent] == block.rootIndentLevel, !preceding[parent].isCompleted,
-                      gap.allSatisfy(\.isCompleted)
+                      levels[parent] == block.rootIndentLevel, !preceding[parent].isCompleted
                 else { return }
 
                 // 在可见父项已有的子项之后、隐藏分支之前插入整组，共用一次缩进的选区和历史。

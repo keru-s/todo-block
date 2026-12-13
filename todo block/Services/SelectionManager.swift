@@ -39,6 +39,16 @@ final class SelectionManager {
 
     // MARK: - 状态属性
 
+    /// 当前列表的导航范围。菜单栏始终显示全部，主窗口按偏好更新，不随撤销回滚。
+    var hidesCompletedItems = false
+
+    func visibleItems(in items: [TodoItem]) -> [TodoItem] {
+        guard hidesCompletedItems else { return items }
+        let levels = TodoHierarchyBlockEngine.normalizedIndentLevels(in: items)
+        let hidden = TodoHierarchyBlockEngine.hiddenCompletedIndices(normalizedLevels: levels) { items[$0].isCompleted }
+        return items.indices.compactMap { hidden.contains($0) ? nil : items[$0] }
+    }
+
     private(set) var focusedItemId: UUID?
     private(set) var selectedItemIds: Set<UUID> = []
 
