@@ -1,16 +1,10 @@
-# 开发机免密自动化测试配置
+# 开发机上的构建和测试授权
 
-目标：新机器上无人值守跑 `xcodebuild test`（单元 + UI）和 `./run.sh`（团队签名构建），全程不弹密码/授权框。
+先按[项目验证入口](../../AGENTS.md)运行需要的检查。下面的排查方法适用于新开发机或反复出现授权提示的情况。仅检查界面时，可先用[独立内存样例](../../scripts/ui-harness/README.md)，不需要启动 XCUITest。
 
-macOS 有多套**互不相关**的授权机制，按弹框文字区分是唯一可靠的诊断方法——开错一道闸没用。每项配置下标注了证据等级：
+## 按现象排查
 
-- **本机验证**：做过前后对照实验（改之前复现症状，改之后无人值守跑通）
-- **机制确认**：Apple 文档/工具行为层面确定必需，但本机未做反向验证
-- **预防配置**：按机制配置，未观察到它修复过实际症状
-
-## 诊断：看弹框认机制
-
-UI 测试无弹框却全体失败（app 无窗口、launch 超时）时，先查 console 会话是否锁屏：`ioreg -n IODisplayWrangler | grep -i IOConsoleLocked`。锁屏状态下系统不为任何 app 建窗（TextEdit 也开不出窗口），UI 测试必挂；解锁后重跑即可，不要误判为代码回归。
+如果 UI 测试普遍无法建窗或启动超时，先确认桌面已解锁，日常实例已退出。连续重启时也可能出现进程存在但主窗口尚未打开的情况。查看 Xcode 测试日志中的启动参数、窗口查询和重试记录。
 
 | 弹框内容 | 机制 | 影响的场景 |
 | --- | --- | --- |
@@ -18,49 +12,24 @@ UI 测试无弹框却全体失败（app 无窗口、launch 超时）时，先查
 | 「XCTest is trying to Enable UI Automation. Enter the password…」（要密码） | Authorization Services | UI 测试 |
 | 「XX 想要控制这台电脑」（允许/不允许，不要密码） | TCC 辅助功能 | UI 测试 |
 | 「允许 testmanagerd 启用微信输入法？」 | 第三方输入法的启用提示 | UI 测试 |
-| 「codesign 想要使用钥匙串中的密钥」（要密码） | 钥匙串私钥分区列表 | 仅 `./run.sh` 签名构建 |
+| 「codesign 想要使用钥匙串中的密钥」（要密码） | 开发签名私钥的访问权限 | 签名构建、单测脚本、内存样例和 XCUITest |
 
 ## 场景 A：单元测试
 
-只需 **Developer Mode**（本机验证：开启前每次弹密码，开启后后台无人值守跑完全部测试）：
+运行 `./scripts/run-unit-tests.sh`。脚本用临时 Xcode 方案指定后台内存宿主，覆盖 `Config/NoSigning.Debug.xcconfig`，使用开发签名。签名失败时查场景 C。部分用例会改系统剪贴板。
+
+遇到调试器授权弹框时，先查看 **Developer Mode** 和账号组。此前在本机开启开发者模式后，单测不再反复请求调试器授权。
 
 ```bash
-sudo DevToolsSecurity -enable
-```
-
-前提：账号在 `_developer` 组（装过 Xcode 默认即在）。验证：
-
-```bash
-DevToolsSecurity -status   # 期望: enabled
+DevToolsSecurity -status
 id -Gn "$(whoami)" | grep -o _developer
 ```
 
-本仓 Debug 构建不签名（`Config/NoSigning.Debug.xcconfig` 设 `CODE_SIGNING_ALLOWED = NO`），**跑测试不碰钥匙串**，无需任何签名相关配置。
-
 ## 场景 B：UI 测试
 
-需要两道，缺一不可：
+遇到 Enable UI Automation 提示时，可用 `/usr/bin/automationmodetool` 查看本机是否要求身份验证。日常开发按系统提示授权即可。无人值守机器的免密策略由设备管理员决定。
 
-**B1. Automation Mode**（本机验证：配置前 `requires user authentication` 且实际弹密码框；配置后 `DOES NOT REQUIRE`，UI 测试全程无弹框）：
-
-```bash
-sudo /usr/bin/automationmodetool enable-automationmode-without-authentication
-/usr/bin/automationmodetool   # 验证: DOES NOT REQUIRE user authentication
-```
-
-此授权不写 TCC 数据库，弹框批准也不会持久化——所以「看到弹框点了同意但下次还弹」是它的典型症状，必须用命令解决。
-
-**B2. TCC 辅助功能 + PostEvent**（机制确认：XCUITest runner 无此授权无法驱动被测 app；本机未做撤销后的反向验证）：
-
-授权对象是每个 UI 测试 target 的 runner，本项目为 `insight.notion-to-doUITests.xctrunner`。首次跑 UI 测试时在「允许/不允许」框点「允许」即持久记录。验证：
-
-```bash
-sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" \
-  "SELECT service, client, auth_value FROM access WHERE client LIKE '%xctrunner%';"
-# 期望: kTCCServiceAccessibility 和 kTCCServicePostEvent 均 auth_value=2
-```
-
-会触发重新授权的边界：改 UI 测试 target 的 bundle ID、`tccutil reset Accessibility`、runner 签名 requirement 失配（未签名/ad-hoc 构建的 requirement 跟踪具体二进制，重编译即失效）。
+遇到控制电脑的提示时，核对请求授权的进程。项目的 XCUITest runner 标识是 `insight.notion-to-doUITests.xctrunner`。在系统设置的「隐私与安全性 → 辅助功能」中检查对应条目。修改测试 target 标识或签名后，系统可能再次询问。
 
 ### 第三方输入法提示
 
@@ -71,40 +40,26 @@ sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" \
 ./scripts/run-ui-tests.sh BackupMenuUITests/testImportBackupOpensPanelAndCancelKeepsStateUnchanged
 ```
 
-可传入多个类名或测试方法。无参数时运行整个 UI 测试 target。用 `TODO_DEV_TEAM` 覆盖默认签名团队。专门验收输入法时，在类名之前加 `--keep-input-source`。单元测试继续使用常规命令。
+可传入多个类名或测试方法。上面两组用例都会以 `-UITestInMemoryStore` 启动。备份用例额外用 `-UITestRecoveryState` 指定测试恢复目录。无参数会运行整个 UI 测试 target，其中默认启动和性能用例没有指定内存库。要保留当前输入法，在类名之前加 `--keep-input-source`。
 
 复制用例从内存库加载测试待办，实际执行多选和 Cmd+C。运行这些用例时会清空并使用系统剪贴板。
 
-## 场景 C：`./run.sh` 团队签名构建
+## 场景 C：团队签名
 
-只需**钥匙串私钥分区列表**（预防配置：配置时未观察到实际 codesign 弹框，与跑测试无关）：
-
-```bash
-security set-key-partition-list -S apple-tool:,apple: -s -k "登录密码" ~/Library/Keychains/login.keychain-db
-```
-
-不配也可以：首次签名弹框时点「**始终允许**」效果等同，且是严格按需的。验证（无弹框完成签名即通过）：
+在 Xcode 中确认已配置对应团队的 Apple Development 证书和私钥。脚本默认使用项目团队，其他团队通过环境变量 `TODO_DEV_TEAM` 指定。先查可用身份，再用样例验证构建和签名。
 
 ```bash
-security find-identity -v -p codesigning        # 取一个证书 SHA-1
-echo test > /tmp/t && codesign -s <SHA-1> --force /tmp/t && rm /tmp/t
+security find-identity -v -p codesigning
+./scripts/ui-harness/run.sh --build-only
 ```
 
-维护：钥匙串里搜 `Apple Development`，删掉已吊销（revoked）的证书，避免自动签名误选失效身份。
+脚本验证应用签名、团队和样例标识后打印应用路径。如果钥匙串询问是否授权，核对请求程序和证书。无需把登录密码写进命令。
 
 ## 最终验证
 
 ```bash
-xcodebuild test -project "todo block.xcodeproj" -scheme "todo block" \
-  -destination 'platform=macOS' -parallel-testing-enabled NO \
-  -only-testing:"todo blockTests"        # 单元测试（场景 A）
-
-./scripts/run-ui-tests.sh                # UI 测试（场景 B），会短暂接管键鼠
+./scripts/run-unit-tests.sh
+./scripts/run-ui-tests.sh --keep-input-source BackupMenuUITests/testImportBackupOpensPanelAndCancelKeepsStateUnchanged
 ```
 
-两次全程无弹框即配置完成。
-
-## 反模式
-
-- **不要创建 `/private/var/db/.AccessibilityAPIEnabled`**：macOS 10.x 时代的旧全局开关，与 Automation Mode 无关；若被旧代码读取等于全局放开辅助功能 API，是安全隐患。
-- **不要把「做过某操作且最终结果正常」当作该操作必要的证据**——逐项做前后对照，或在文档里标注证据等级。本文 2026-08 首次编写时曾把场景 C 的配置误记为跑测试必需。
+查看 Xcode 结果，确认选中的测试确实执行并通过。第二条命令会使用前台键鼠，验证导入面板打开后取消，不选择备份文件。

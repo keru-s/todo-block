@@ -107,14 +107,14 @@ todo block/
 
 ### 运行测试
 
+在仓库根目录运行。两个脚本都使用开发签名，可通过 `TODO_DEV_TEAM` 指定自己的团队。
+
 ```bash
-xcodebuild test \
-  -project "todo block.xcodeproj" \
-  -scheme "todo block" \
-  -destination 'platform=macOS' \
-  -parallel-testing-enabled NO \
-  -only-testing:"todo blockTests"
+./scripts/run-unit-tests.sh
+./scripts/ui-harness/run.sh
 ```
+
+第一条命令在后台用内存宿主运行单测，部分用例会改系统剪贴板。第二条命令打开[独立的原生界面样例](scripts/ui-harness/README.md)，可以用示例待办核对拖放、跨日、组词和保存失败。退出样例后再打开即可重置任务。
 
 ### 发布打包
 

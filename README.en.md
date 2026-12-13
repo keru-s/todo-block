@@ -107,14 +107,14 @@ todo block/
 
 ### Run tests
 
+Run these scripts from the repository root. Both use Apple Development signing. Set `TODO_DEV_TEAM` to use your own team.
+
 ```bash
-xcodebuild test \
-  -project "todo block.xcodeproj" \
-  -scheme "todo block" \
-  -destination 'platform=macOS' \
-  -parallel-testing-enabled NO \
-  -only-testing:"todo blockTests"
+./scripts/run-unit-tests.sh
+./scripts/ui-harness/run.sh
 ```
+
+The first command runs unit tests in a background host with an in-memory store. Some tests change the system clipboard. The second opens the [native UI harness](scripts/ui-harness/README.md) for checking drag and drop, day changes, text composition, and save failures with sample tasks. Quit and reopen the harness to reset the tasks.
 
 ### Create a release build
 
