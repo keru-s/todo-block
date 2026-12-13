@@ -9,7 +9,8 @@ import SwiftUI
 @MainActor
 final class TodoEditorSectionView: NSView {
     private let stackView = NSStackView()
-    private let titleButton = NSButton(title: "", target: nil, action: nil)
+    private let header = TodoEditorSectionHeader()
+    private var titleButton: NSButton { header.titleButton }
     private let emptyButton = NSButton(title: "添加待办", target: nil, action: nil)
 
     private var editorEntry: TodoEditorEntry
@@ -17,6 +18,11 @@ final class TodoEditorSectionView: NSView {
     private var rowViewsById: [UUID: TodoEditorRowView] = [:]
     private var rowWidthConstraintsById: [UUID: NSLayoutConstraint] = [:]
     private var popover: NSPopover?
+    var showsSeparator = false {
+        didSet {
+            if oldValue != showsSeparator { needsDisplay = true }
+        }
+    }
 
     /// 控制器直接为每个行视图接入原生识别回调；分区本身不再转发动作。
     var configureRow: ((TodoEditorRowView) -> Void)?
@@ -37,6 +43,13 @@ final class TodoEditorSectionView: NSView {
         editorEntry.clearSelection()
     }
 
+    override func draw(_ dirtyRect: NSRect) {
+        if showsSeparator {
+            TodoDesignTokens.rule.setFill()
+            NSRect(x: stackView.frame.minX, y: bounds.minY, width: stackView.frame.width, height: 1).fill()
+        }
+    }
+
     private func configureViewHierarchy() {
         translatesAutoresizingMaskIntoConstraints = false
 
@@ -46,29 +59,22 @@ final class TodoEditorSectionView: NSView {
         stackView.distribution = .fill
         stackView.spacing = 0
 
-        titleButton.isBordered = false
-        titleButton.alignment = .left
-        titleButton.font = .systemFont(ofSize: 20, weight: .bold)
-        titleButton.contentTintColor = .labelColor
         titleButton.target = self
         titleButton.action = #selector(showDatePicker)
 
         emptyButton.isBordered = false
-        emptyButton.image = NSImage(systemSymbolName: "plus.circle", accessibilityDescription: "添加待办")
+        emptyButton.image = NSImage(systemSymbolName: "plus", accessibilityDescription: nil)
         emptyButton.imagePosition = .imageLeading
-        emptyButton.contentTintColor = .controlAccentColor
+        emptyButton.contentTintColor = TodoDesignTokens.accent
         emptyButton.target = self
         emptyButton.action = #selector(addItem)
 
-        wantsLayer = true
-        layer?.backgroundColor = NSColor(TodoDesignTokens.bucketTint).cgColor
-        layer?.cornerRadius = TodoDesignTokens.bucketCornerRadius
-
         addSubview(stackView)
-        stackView.addArrangedSubview(titleButton)
-        stackView.setCustomSpacing(12, after: titleButton)
+        stackView.addArrangedSubview(header)
+        stackView.setCustomSpacing(12, after: header)
 
         NSLayoutConstraint.activate([
+            header.widthAnchor.constraint(equalTo: stackView.widthAnchor),
             stackView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
             stackView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
             stackView.topAnchor.constraint(equalTo: topAnchor, constant: 12),
@@ -86,9 +92,9 @@ final class TodoEditorSectionView: NSView {
     func apply(snapshot: TodoEditorSectionSnapshot) {
         self.snapshot = snapshot
 
-        titleButton.title = snapshot.title
         titleButton.isEnabled = snapshot.editableDate != nil
             && editorEntry.access.isEditable && !snapshot.items.isEmpty
+        header.apply(snapshot)
         titleButton.toolTip = if !editorEntry.access.isEditable {
             "只读列表"
         } else if snapshot.editableDate != nil && snapshot.items.isEmpty {
@@ -114,12 +120,17 @@ final class TodoEditorSectionView: NSView {
         removeRows(except: nextIds)
 
         var nextRowsById: [UUID: TodoEditorRowView] = [:]
+        let guides = snapshot.continuingIndentGuides
         for (offset, item) in snapshot.items.enumerated() {
             let existingRowView = rowViewsById[item.id]
             let rowView = existingRowView
                 ?? TodoEditorRowView(snapshot: item, editorEntry: self.editorEntry)
             configureRow?(rowView)
-            rowView.apply(snapshot: item)
+            rowView.apply(
+                snapshot: item,
+                isUrgent: snapshot.destination == .longTerm(isUrgent: true),
+                continuingIndentGuides: guides[offset]
+            )
             moveArrangedSubview(rowView, to: offset + 1)
             if rowWidthConstraintsById[item.id] == nil {
                 let constraint = rowView.widthAnchor.constraint(equalTo: stackView.widthAnchor)
@@ -252,5 +263,19 @@ final class TodoEditorSectionView: NSView {
         if removeFromSuperview {
             subview.removeFromSuperview()
         }
+    }
+}
+
+extension TodoEditorSectionSnapshot {
+    var continuingIndentGuides: [Set<Int>] {
+        var guides = Array(repeating: Set<Int>(), count: items.count)
+        var siblingLevels = Set<Int>()
+        for index in items.indices.reversed() {
+            let depth = items[index].indentLevel
+            siblingLevels = siblingLevels.filter { $0 <= depth }
+            guides[index] = siblingLevels
+            if depth > 0 { siblingLevels.insert(depth) }
+        }
+        return guides
     }
 }

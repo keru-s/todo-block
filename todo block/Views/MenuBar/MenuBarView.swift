@@ -26,7 +26,7 @@ struct MenuBarView: View {
         [
             TodoEditorSectionSnapshot(
                 id: todaySectionId,
-                title: "待办",
+                title: "今日待办",
                 destination: .scheduled(date: participation.displayedDate),
                 items: todayItems.map {
                     TodoEditorItemSnapshot(item: $0, selectionManager: selectionManager)
@@ -34,7 +34,6 @@ struct MenuBarView: View {
             )
         ]
     }
-
 
     init(onOpenMainWindow: @escaping () -> Void = {}) {
         self.onOpenMainWindow = onOpenMainWindow
@@ -55,24 +54,32 @@ struct MenuBarView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // 标题栏
-            HStack {
-                Text("今日待办")
-                    .font(.system(size: 14, weight: .semibold))
+            HStack(spacing: 8) {
+                if let icon = NSApplication.shared.applicationIconImage {
+                    Image(nsImage: icon)
+                        .resizable()
+                        .frame(width: 36, height: 36)
+                        .accessibilityHidden(true)
+                        .allowsHitTesting(false)
+                }
+                Text("ToDo Block")
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(TodoDesignTokens.text)
                 Spacer()
-                Text(participation.displayedDate, format: .dateTime.month(.twoDigits).day(.twoDigits))
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
+                Text(participation.displayedDate, format: .dateTime.month().day().weekday(.abbreviated))
+                    .font(.callout)
+                    .foregroundStyle(TodoDesignTokens.secondaryText)
             }
-            .padding(.horizontal, 12)
-            .padding(.top, 12)
-            .padding(.bottom, 8)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 5)
+            .background(Color(nsColor: TodoDesignTokens.sidebar))
 
             if store.hasUnsavedChanges {
                 Label("待办尚未保存，正在自动重试", systemImage: "exclamationmark.triangle.fill")
                     .font(.caption)
                     .foregroundStyle(.orange)
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
                     .padding(.bottom, 8)
             }
 
@@ -107,30 +114,35 @@ struct MenuBarView: View {
                         Image(systemName: "plus.circle.fill")
                         Text("添加")
                     }
-                    .font(.system(size: 12))
+                    .font(.callout.weight(.medium))
+                    .frame(minHeight: 22)
+                    .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
                 .disabled(participation.requiresReopening)
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(TodoDesignTokens.tint)
 
                 Spacer()
 
                 if selectionManager.selectedItemIds.count > 1 {
                     Text("已选 \(selectionManager.selectedItemIds.count) 项")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                        .padding(.trailing, 8)
+                        .font(.subheadline)
+                        .foregroundStyle(TodoDesignTokens.secondaryText)
+
+                    Spacer()
                 }
 
-                Button("打开应用") {
-                    onOpenMainWindow()
+                Button(action: onOpenMainWindow) {
+                    Text("打开应用")
+                        .frame(minHeight: 22)
+                        .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .font(.system(size: 12))
-                .foregroundStyle(.blue)
+                .font(.callout.weight(.medium))
+                .foregroundStyle(TodoDesignTokens.tint)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 4)
         }
         .frame(width: 320)
         .background(TodoDesignTokens.windowBackground)

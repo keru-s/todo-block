@@ -4,7 +4,6 @@
 //
 
 import AppKit
-import SwiftUI
 
 @MainActor
 final class TodoEditorRowView: NSView {
@@ -27,6 +26,8 @@ final class TodoEditorRowView: NSView {
     private var prefersRowFirstResponder = false
     private var lastStyledCompleted: Bool?
     private var focusUpdateVersion = 0
+    private var isHovering = false
+    private var continuingIndentGuides: Set<Int> = []
 
     var onDragBegan: ((UUID, NSPoint) -> TodoEditorContinuousInteractionToken?)?
     var onDragChanged: ((UUID, NSPoint, TodoEditorContinuousInteractionToken) -> Void)?
@@ -51,6 +52,9 @@ final class TodoEditorRowView: NSView {
 
     private func configureViewHierarchy() {
         translatesAutoresizingMaskIntoConstraints = false
+        addTrackingArea(NSTrackingArea(
+            rect: .zero, options: [.activeInKeyWindow, .mouseEnteredAndExited, .inVisibleRect], owner: self
+        ))
         // UI 测试支持：用固定 identifier 定位每行的标题文本框。
         titleTextView.setAccessibilityIdentifier("todo-title")
 
@@ -65,7 +69,8 @@ final class TodoEditorRowView: NSView {
         completionButton.target = self
         completionButton.action = #selector(toggleCompleted)
 
-        titleTextView.font = .preferredFont(forTextStyle: .body)
+        titleTextView.font = .preferredFont(forTextStyle: .title3)
+        titleTextView.textColor = TodoDesignTokens.ink
         titleTextView.drawsBackground = false
         titleTextView.isRichText = false
         titleTextView.importsGraphics = false
@@ -200,8 +205,8 @@ final class TodoEditorRowView: NSView {
         NSLayoutConstraint.activate([
             stackView.leadingAnchor.constraint(equalTo: leadingAnchor),
             stackView.trailingAnchor.constraint(equalTo: trailingAnchor),
-            stackView.topAnchor.constraint(equalTo: topAnchor, constant: 4),
-            stackView.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
+            stackView.topAnchor.constraint(equalTo: topAnchor, constant: 7),
+            stackView.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -7),
 
             handleView.widthAnchor.constraint(equalToConstant: 20),
             handleView.heightAnchor.constraint(equalToConstant: 20),
@@ -215,7 +220,7 @@ final class TodoEditorRowView: NSView {
         self.editorEntry = editorEntry
     }
 
-    func apply(snapshot: TodoEditorItemSnapshot) {
+    func apply(snapshot: TodoEditorItemSnapshot, isUrgent: Bool = false, continuingIndentGuides: Set<Int> = []) {
         focusUpdateVersion += 1
         let currentFocusUpdateVersion = focusUpdateVersion
         let previousSnapshot = latestSnapshot
@@ -236,8 +241,9 @@ final class TodoEditorRowView: NSView {
         completionButton.image = NSImage(
             systemSymbolName: symbolName,
             accessibilityDescription: snapshot.isCompleted ? "已完成" : "未完成"
-        )
-        completionButton.contentTintColor = snapshot.isCompleted ? .systemGreen : .secondaryLabelColor
+        )?.withSymbolConfiguration(.init(textStyle: .title2))
+        let completedColor = isUrgent ? TodoDesignTokens.urgent : TodoDesignTokens.accent
+        completionButton.contentTintColor = snapshot.isCompleted ? completedColor : TodoDesignTokens.outline
         completionButton.isEnabled = editorEntry.access.isEditable
         completionButton.toolTip = editorEntry.access.isEditable ? nil : "只读列表"
         handleView.isHidden = editorEntry.access.isEditable == false
@@ -258,10 +264,12 @@ final class TodoEditorRowView: NSView {
             lastStyledCompleted = snapshot.isCompleted
         }
 
-        wantsLayer = true
-        layer?.backgroundColor = snapshot.isSelected
-            ? TodoDesignTokens.selectionTint.nsColor.cgColor
-            : NSColor.clear.cgColor
+        if previousSnapshot?.isSelected != snapshot.isSelected
+            || previousSnapshot?.indentLevel != snapshot.indentLevel
+            || self.continuingIndentGuides != continuingIndentGuides {
+            self.continuingIndentGuides = continuingIndentGuides
+            needsDisplay = true
+        }
 
         // 形成多选即退出文字编辑状态：焦点行持有行级焦点，不再调度文字焦点，
         // 复制/剪切/粘贴等命令随即作用于整条待办（见 CONTEXT.md「文字编辑状态」）。
@@ -314,6 +322,45 @@ final class TodoEditorRowView: NSView {
     func resetDragHandleState() {
         handleView.resetInteractionState()
         itemDragToken = nil
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        isHovering = true
+        needsDisplay = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovering = false
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let item = latestSnapshot else { return }
+        if item.isSelected || isHovering {
+            let fill = item.isSelected ? TodoDesignTokens.selection : TodoDesignTokens.accent.withAlphaComponent(0.06)
+            fill.setFill()
+            NSBezierPath(roundedRect: bounds, xRadius: 7, yRadius: 7).fill()
+        }
+        guard item.indentLevel > 0 else { return }
+        func guideX(_ level: Int) -> CGFloat {
+            CGFloat(level - 1) * TodoDesignTokens.indentWidth + 10.5
+        }
+        let parentX = guideX(item.indentLevel)
+        let centerY = convert(completionButton.bounds, from: completionButton).midY
+        let guide = NSBezierPath()
+        guide.move(to: NSPoint(x: parentX, y: bounds.maxY))
+        guide.appendArc(
+            from: NSPoint(x: parentX, y: centerY),
+            to: NSPoint(x: parentX + 10, y: centerY), radius: 5
+        )
+        guide.line(to: NSPoint(x: parentX + 10, y: centerY))
+        for level in continuingIndentGuides {
+            let startY = level == item.indentLevel ? centerY + 5 : bounds.maxY
+            guide.move(to: NSPoint(x: guideX(level), y: startY))
+            guide.line(to: NSPoint(x: guideX(level), y: bounds.minY))
+        }
+        TodoDesignTokens.outline.withAlphaComponent(0.32).setStroke()
+        guide.stroke()
     }
 
     @objc private func toggleCompleted() {
@@ -466,8 +513,8 @@ final class TodoEditorRowView: NSView {
         titleTextView.textStorage?.beginEditing()
         titleTextView.textStorage?.setAttributes(
             [
-                .font: NSFont.preferredFont(forTextStyle: .body),
-                .foregroundColor: isCompleted ? NSColor.secondaryLabelColor : NSColor.labelColor,
+                .font: NSFont.preferredFont(forTextStyle: .title3),
+                .foregroundColor: isCompleted ? TodoDesignTokens.muted : TodoDesignTokens.ink,
                 .strikethroughStyle: isCompleted ? NSUnderlineStyle.single.rawValue : 0
             ],
             range: range
@@ -479,7 +526,7 @@ final class TodoEditorRowView: NSView {
                 NSRange(location: min(selectedRange.location, length), length: 0)
             )
         }
-        titleTextView.insertionPointColor = isCompleted ? .secondaryLabelColor : .labelColor
+        titleTextView.insertionPointColor = TodoDesignTokens.accent
     }
 
     private func hasExitedTextSelectionRegion(at windowLocation: NSPoint) -> Bool {
@@ -528,11 +575,5 @@ final class TodoEditorRowView: NSView {
         let point = titleTextView.convert(windowLocation, from: nil)
         let textLength = (titleTextView.string as NSString).length
         return min(max(0, titleTextView.characterIndexForInsertion(at: point)), textLength)
-    }
-}
-
-private extension Color {
-    var nsColor: NSColor {
-        NSColor(self)
     }
 }

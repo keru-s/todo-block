@@ -14,7 +14,6 @@ struct TodoListView: View {
     var isActiveContext: Bool = true
 
     @State private var participation: TodoListParticipationModule
-    @State private var showModePopover = false
     @AppStorage("addTodayMode") private var addTodayModeRaw: String = TodoTodayAdditionMode.carryOver.rawValue
 
     private var addTodayMode: TodoTodayAdditionMode {
@@ -65,6 +64,8 @@ struct TodoListView: View {
     }
 
     var body: some View {
+        let showCarryOverHint = !hasTodaySection && addTodayMode == .carryOver
+        let selectedCount = selectionManager.selectedItemIds.count
         VStack(spacing: 0) {
             TodoEditorRepresentable(
                 sections: appKitEditorSections,
@@ -78,60 +79,36 @@ struct TodoListView: View {
                     .padding(12)
             }
 
-            HStack(spacing: 10) {
-                HStack(spacing: 0) {
-                    Button(action: executeAddToday) {
-                        HStack(spacing: 5) {
-                            Image(systemName: "plus")
-                                .font(.system(size: 12, weight: .semibold))
-                            Text(addTodayButtonLabel)
-                                .font(.system(size: 13, weight: .medium))
-                        }
-                        .padding(.leading, 12)
-                        .padding(.trailing, 8)
-                        .padding(.vertical, 7)
+            if showCarryOverHint || selectedCount > 1 {
+                HStack {
+                    if showCarryOverHint {
+                        Text("新建今日分组时，会接续上一日期分组的未完成待办")
                     }
-                    .buttonStyle(.plain)
-
-                    Rectangle()
-                        .fill(Color.white.opacity(0.4))
-                        .frame(width: 1, height: 18)
-
-                    Button {
-                        showModePopover.toggle()
-                    } label: {
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 9, weight: .bold))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 7)
-                    }
-                    .buttonStyle(.plain)
-                    .popover(isPresented: $showModePopover, arrowEdge: .bottom) {
-                        addTodayModePanel
+                    Spacer()
+                    if selectedCount > 1 {
+                        Text("已选 \(selectedCount) 项")
+                            .fixedSize()
                     }
                 }
-                .foregroundStyle(.white)
-                .background(Color.accentColor)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-
-                if !hasTodaySection && addTodayMode == .carryOver {
-                    Text("默认将导入前一日未完成的任务")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
-
-                if selectionManager.selectedItemIds.count > 1 {
-                    Text("已选 \(selectionManager.selectedItemIds.count) 项")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                        .padding(.trailing, 12)
-                }
+                .font(.callout)
+                .foregroundStyle(TodoDesignTokens.secondaryText)
+                .padding(.horizontal, 28)
+                .padding(.vertical, 10)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .background(TodoDesignTokens.windowBackground)
+        }
+        .toolbar {
+            if isActiveContext {
+                if #available(macOS 26.0, *) {
+                    ToolbarSpacer(.flexible, placement: .primaryAction)
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    TodayAdditionControl(mode: addTodayMode, add: executeAddToday) { mode in
+                        addTodayModeRaw = mode.rawValue
+                    }
+                    .padding(.trailing, 12)
+                }
+                .withoutToolbarGlass()
+            }
         }
         .onAppear {
             participation.updateScope(clipboardScope)
@@ -148,79 +125,105 @@ struct TodoListView: View {
         }
     }
 
-    private var addTodayModePanel: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button {
-                addTodayModeRaw = TodoTodayAdditionMode.carryOver.rawValue
-                showModePopover = false
-            } label: {
-                HStack(alignment: .top, spacing: 8) {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(addTodayMode == .carryOver ? Color.accentColor : .clear)
-                        .frame(width: 14)
-                        .padding(.top, 2)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("添加今日待办（含昨日未完成）")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(addTodayMode == .carryOver ? Color.accentColor : .primary)
-                        Text("自动导入前一日未完成的任务，保留层级")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            Divider()
-                .padding(.horizontal, 12)
-
-            Button {
-                addTodayModeRaw = TodoTodayAdditionMode.blank.rawValue
-                showModePopover = false
-            } label: {
-                HStack(alignment: .top, spacing: 8) {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(addTodayMode == .blank ? Color.accentColor : .clear)
-                        .frame(width: 14)
-                        .padding(.top, 2)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("添加空白待办")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(addTodayMode == .blank ? Color.accentColor : .primary)
-                        Text("创建一个空的今日待办分组")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(.vertical, 4)
-        .frame(width: 280)
-    }
-
-    private var addTodayButtonLabel: String {
-        if hasTodaySection {
-            return "添加一个今日待办"
-        }
-        return addTodayMode == .carryOver ? "添加今日待办" : "添加空白待办"
-    }
-
     private func executeAddToday() {
         participation.performDirectAction { $0.addToday(mode: addTodayMode) }
     }
+}
 
+private struct TodayAdditionControl: View {
+    let mode: TodoTodayAdditionMode
+    let add: () -> Void
+    let selectMode: (TodoTodayAdditionMode) -> Void
+    @State private var showModePopover = false
 
+    var body: some View {
+        HStack(spacing: 0) {
+            Button(action: add) {
+                Label("添加今日待办", systemImage: "plus")
+                    .font(.title3.weight(.semibold))
+                    .frame(width: 26, height: 26)
+                    .contentShape(.rect)
+            }
+            .accessibilityIdentifier("add-today")
+            .help(mode == .carryOver ? "添加今日待办，新建分组时接续未完成待办" : "添加今日待办，新建分组时空白开始")
+
+            Button {
+                showModePopover.toggle()
+            } label: {
+                Label("选择新建今日分组的方式", systemImage: "chevron.down")
+                    .font(.caption.bold())
+                    .frame(width: 20, height: 26)
+                    .contentShape(.rect)
+            }
+            .accessibilityIdentifier("add-today-mode")
+            .accessibilityValue(mode == .carryOver ? "接续未完成待办" : "空白开始")
+            .help("选择新建今日分组的方式")
+            .popover(isPresented: $showModePopover, arrowEdge: .top) {
+                TodayModePanel(selection: mode) { newMode in
+                    selectMode(newMode)
+                    showModePopover = false
+                }
+            }
+        }
+        .fixedSize()
+        .labelStyle(.iconOnly)
+        .buttonStyle(.plain)
+        .foregroundStyle(TodoDesignTokens.tint)
+        .accessibilityElement(children: .contain)
+    }
+}
+
+private struct TodayModePanel: View {
+    let selection: TodoTodayAdditionMode
+    let select: (TodoTodayAdditionMode) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("新建今日分组时")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(TodoDesignTokens.secondaryText)
+                .padding(.horizontal, 12)
+                .padding(.top, 8)
+            ForEach([TodoTodayAdditionMode.carryOver, .blank], id: \.self) { mode in
+                if mode == .blank {
+                    Divider().padding(.horizontal, 12)
+                }
+                Button {
+                    select(mode)
+                } label: {
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "checkmark")
+                            .font(.callout.weight(.medium))
+                            .foregroundStyle(TodoDesignTokens.tint)
+                            .opacity(selection == mode ? 1 : 0)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(mode == .carryOver ? "接续未完成待办" : "空白开始")
+                                .font(.body.weight(.medium))
+                                .foregroundStyle(selection == mode ? TodoDesignTokens.tint : TodoDesignTokens.text)
+                            Text(mode == .carryOver ? "移入上一日期分组的未完成项，保留层级" : "创建一个空的今日待办分组")
+                                .font(.subheadline)
+                                .foregroundStyle(TodoDesignTokens.secondaryText)
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selection == mode ? .isSelected : [])
+            }
+            Text("已有今日分组时，点加号只添加一条待办")
+                .font(.caption)
+                .foregroundStyle(TodoDesignTokens.secondaryText)
+                .padding(.horizontal, 12)
+                .padding(.bottom, 6)
+        }
+        .padding(.vertical, 4)
+        .frame(width: 280)
+        .background(TodoDesignTokens.windowBackground)
+    }
 }
 
 #Preview {

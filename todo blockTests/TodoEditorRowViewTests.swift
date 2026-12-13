@@ -1058,6 +1058,61 @@ final class TodoEditorRowViewTests: XCTestCase {
         )
     }
 
+    func testIndentGuidesConnectSiblingsAcrossDescendantsButStopAtTheNextRoot() {
+        let selection = SelectionManager()
+        let items = [0, 1, 2, 3, 2, 1, 0, 1].map { depth in
+            TodoItem(title: "任务", indentLevel: depth)
+        }
+        let snapshot = TodoEditorSectionSnapshot(section: DaySection(), items: items, selectionManager: selection)
+        XCTAssertEqual(snapshot.continuingIndentGuides, [[], [1], [1, 2], [1, 2], [1], [], [], []])
+    }
+
+    func testScheduledHeaderPreservesCustomTitleAndDateChangeAvailability() throws {
+        let day = DaySection(date: .now, title: "出行计划")
+        let selection = SelectionManager()
+        let empty = TodoEditorSectionSnapshot(section: day, items: [], selectionManager: selection)
+        let view = TodoEditorSectionView(snapshot: empty, editorEntry: makeEntry())
+        let title = try XCTUnwrap(firstSubview(of: NSButton.self, in: view))
+        XCTAssertEqual(title.title, day.title)
+        XCTAssertFalse(title.isEnabled)
+        XCTAssertEqual(title.toolTip, "添加待办后即可更改日期")
+
+        let populated = TodoEditorSectionSnapshot(
+            section: day, items: [TodoItem(title: "取票", dayDate: day.date)], selectionManager: selection
+        )
+        view.apply(snapshot: populated)
+        XCTAssertTrue(title.isEnabled)
+        XCTAssertEqual(title.title, day.title)
+        XCTAssertNil(title.toolTip)
+
+        view.bind(editorEntry: .readOnly)
+        view.apply(snapshot: populated)
+        XCTAssertFalse(title.isEnabled)
+        XCTAssertEqual(title.toolTip, "只读列表")
+    }
+
+    func testEmptyLongTermAddButtonUsesItsOwnGroupAndRespectsReadOnlyAccess() throws {
+        var additions: [TodoDropDestination] = []
+        let entry = makeEntry(addItem: { additions.append($0) })
+        for isUrgent in [true, false] {
+            let snapshot = TodoEditorSectionSnapshot(
+                id: UUID(), title: isUrgent ? "紧急" : "重要",
+                destination: .longTerm(isUrgent: isUrgent), items: []
+            )
+            let view = TodoEditorSectionView(snapshot: snapshot, editorEntry: entry)
+            let stack = try XCTUnwrap(firstSubview(of: NSStackView.self, in: view))
+            let add = try XCTUnwrap(stack.arrangedSubviews.compactMap { $0 as? NSButton }.first)
+            XCTAssertEqual(add.title, "添加待办")
+            XCTAssertTrue(add.isEnabled)
+            add.performClick(nil)
+
+            view.bind(editorEntry: .readOnly)
+            view.apply(snapshot: snapshot)
+            XCTAssertFalse(add.isEnabled)
+        }
+        XCTAssertEqual(additions, [.longTerm(isUrgent: true), .longTerm(isUrgent: false)])
+    }
+
     private func makeEntry(
         access: TodoEditorAccess = .editable,
         claimCurrentList: @escaping () -> Bool = { true },

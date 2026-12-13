@@ -16,8 +16,6 @@ final class TodoEditorDropIndicatorView: NSView {
         layer?.addSublayer(lineLayer)
         layer?.addSublayer(dotLayer)
         isHidden = true
-        lineLayer.backgroundColor = NSColor.controlAccentColor.cgColor
-        dotLayer.fillColor = NSColor.controlAccentColor.cgColor
     }
 
     @available(*, unavailable)
@@ -26,6 +24,8 @@ final class TodoEditorDropIndicatorView: NSView {
     }
 
     func show(x: CGFloat, y: CGFloat, indentLevel: Int, width: CGFloat) {
+        lineLayer.backgroundColor = TodoDesignTokens.accent.cgColor
+        dotLayer.fillColor = TodoDesignTokens.accent.cgColor
         let indent = 20 + CGFloat(indentLevel) * TodoDesignTokens.indentWidth
         let startX = x + indent
         frame = CGRect(x: startX, y: y - 2, width: max(0, width - startX), height: 4)

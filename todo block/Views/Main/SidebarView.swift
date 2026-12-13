@@ -14,6 +14,15 @@ struct SidebarView: View {
 
     @Binding var selectedDestination: SidebarDestination
     @State private var dragSession = TodoEditorDragSession.shared
+    @State private var isChoosingMonth = false
+
+    private var currentMonth: SidebarDestination {
+        let now = Date.now
+        return .month(
+            year: Calendar.current.component(.year, from: now),
+            month: Calendar.current.component(.month, from: now)
+        )
+    }
 
     private var groupedMonths: [(year: Int, months: [Int])] {
         var yearMonths: [Int: Set<Int>] = [:]
@@ -35,44 +44,130 @@ struct SidebarView: View {
         self._selectedDestination = selectedDestination
     }
 
+    private func select(_ destination: SidebarDestination) {
+        selectedDestination = destination
+        isChoosingMonth = false
+    }
+
     var body: some View {
+        let groups = groupedMonths
+        let months = groups.flatMap { group in
+            group.months.map { SidebarDestination.month(year: group.year, month: $0) }
+        }
+        let store = TodoStore.shared
+        let calendarMonth = selectedDestination == .longTerm ? currentMonth : selectedDestination
+        let showsMonths = isChoosingMonth || dragSession.isDragging
+
         List(selection: Binding<SidebarDestination?>(
-            get: { selectedDestination },
+            get: { isChoosingMonth ? nil : selectedDestination },
             set: { newValue in
                 if let newValue {
-                    selectedDestination = newValue
+                    select(newValue)
                 }
             }
         )) {
             Section {
+                Button {
+                    select(currentMonth)
+                } label: {
+                    SidebarRow(
+                        symbol: "sun.max",
+                        title: "今天",
+                        isSelected: selectedDestination == currentMonth,
+                        count: store.todayItems().count { !$0.isCompleted }
+                    )
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 20)
+                .help("查看今天所在的月份")
+                .selectionDisabled()
+
                 SidebarDropTargetRow(destination: .longTerm, dragSession: dragSession) {
-                    LongTermRow(isSelected: selectedDestination == .longTerm)
+                    SidebarRow(
+                        symbol: "infinity",
+                        title: "长期",
+                        isSelected: selectedDestination == .longTerm,
+                        count: store.longTermItems(isUrgent: true).count { !$0.isCompleted }
+                            + store.longTermItems(isUrgent: false).count { !$0.isCompleted }
+                    )
                 }
                 .tag(SidebarDestination.longTerm)
+
+                SidebarMonthSwitcher(
+                    month: calendarMonth,
+                    months: months,
+                    isExpanded: showsMonths,
+                    toggle: { isChoosingMonth.toggle() },
+                    select: select
+                )
+                .selectionDisabled()
+                .anchorPreference(key: SidebarContentEnd.self, value: .bounds) { showsMonths ? nil : $0 }
             }
 
-            ForEach(groupedMonths, id: \.year) { yearGroup in
-                Section {
-                    ForEach(yearGroup.months, id: \.self) { month in
-                        let destination = SidebarDestination.month(year: yearGroup.year, month: month)
-                        SidebarDropTargetRow(destination: destination, dragSession: dragSession) {
-                            MonthRow(
-                                year: yearGroup.year,
-                                month: month,
-                                isSelected: selectedDestination == destination
-                            )
+            if showsMonths {
+                ForEach(groups, id: \.year) { yearGroup in
+                    Section {
+                        ForEach(yearGroup.months, id: \.self) { month in
+                            let destination = SidebarDestination.month(year: yearGroup.year, month: month)
+                            SidebarDropTargetRow(destination: destination, dragSession: dragSession) {
+                                SidebarRow(
+                                    symbol: "calendar",
+                                    title: "\(month) 月",
+                                    isSelected: selectedDestination == destination
+                                )
+                            }
+                            .tag(destination)
+                            .anchorPreference(key: SidebarContentEnd.self, value: .bounds) {
+                                destination == months.last ? $0 : nil
+                            }
                         }
-                        .tag(destination)
+                    } header: {
+                        Text(verbatim: "\(yearGroup.year) 年")
+                            .font(.caption)
+                            .foregroundStyle(TodoDesignTokens.secondaryText)
                     }
-                } header: {
-                    Text(verbatim: "\(yearGroup.year) 年")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                 }
             }
         }
         .listStyle(.sidebar)
+        .scrollContentBackground(.hidden)
+        .backgroundPreferenceValue(SidebarContentEnd.self) { lastRow in
+            GeometryReader { geometry in
+                if let lastRow {
+                    let top = geometry[lastRow].maxY
+                    VStack(spacing: 0) {
+                        if !showsMonths, case let .month(year, month) = calendarMonth {
+                            SidebarCalendar(
+                                year: year, month: month,
+                                markedDates: allSections.map(\.date),
+                                isActive: selectedDestination != .longTerm
+                            )
+                        }
+                        SidebarWaterlight()
+                    }
+                    .frame(height: max(0, geometry.size.height - top), alignment: .top)
+                    .offset(y: top)
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+        .background(Color(nsColor: TodoDesignTokens.sidebar).ignoresSafeArea())
         .frame(minWidth: 150)
+        .toolbar {
+            ToolbarItem(placement: .navigation) {
+                SidebarTitle(selection: selectedDestination)
+            }
+            .withoutToolbarGlass()
+        }
+    }
+}
+
+private struct SidebarContentEnd: PreferenceKey {
+    static var defaultValue: Anchor<CGRect>? { nil }
+
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = nextValue() ?? value
     }
 }
 
@@ -90,11 +185,17 @@ private struct SidebarDropTargetRow<Content: View>: View {
             .background {
                 SidebarDropFrameReader(destination: destination, dragSession: dragSession)
             }
-            .listRowBackground(
-                isHighlighted
-                    ? TodoDesignTokens.selectionTint
-                    : nil
-            )
+            .overlay {
+                if isHighlighted {
+                    RoundedRectangle(cornerRadius: 9)
+                        .strokeBorder(TodoDesignTokens.tint, lineWidth: 2)
+                        .padding(.horizontal, -6)
+                        .padding(.vertical, -4)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            .listRowBackground(Color.clear)
     }
 }
 
@@ -117,7 +218,7 @@ private struct SidebarDropFrameReader: NSViewRepresentable {
 }
 
 @MainActor
-private final class SidebarDropFrameView: NSView {
+final class SidebarDropFrameView: NSView {
     var destination: SidebarDestination?
     var dragSession: TodoEditorDragSession?
     private var registeredDestination: SidebarDestination?
@@ -158,7 +259,7 @@ private final class SidebarDropFrameView: NSView {
             unregisterCurrentTarget()
         }
 
-        let frameInWindow = convert(bounds, to: nil)
+        let frameInWindow = convert(visibleRect, to: nil)
         let originInScreen = window.convertPoint(toScreen: frameInWindow.origin)
         let frameInScreen = CGRect(origin: originInScreen, size: frameInWindow.size)
         dragSession.registerSidebarTarget(destination, frame: frameInScreen)
@@ -166,7 +267,7 @@ private final class SidebarDropFrameView: NSView {
         registeredDragSession = dragSession
     }
 
-    @objc private func windowGeometryChanged(_ notification: Notification) {
+    @objc private func geometryChanged(_ notification: Notification) {
         updateFrame()
     }
 
@@ -175,15 +276,37 @@ private final class SidebarDropFrameView: NSView {
         removeWindowObservers()
         guard let window else { return }
         observedWindow = window
+        var ancestor = superview
+        while let view = ancestor, !(view is NSTableRowView) {
+            ancestor = view.superview
+        }
+        if let row = ancestor {
+            row.postsFrameChangedNotifications = true
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(geometryChanged(_:)),
+                name: NSView.frameDidChangeNotification,
+                object: row
+            )
+        }
+        if let clipView = enclosingScrollView?.contentView {
+            clipView.postsBoundsChangedNotifications = true
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(geometryChanged(_:)),
+                name: NSView.boundsDidChangeNotification,
+                object: clipView
+            )
+        }
         NotificationCenter.default.addObserver(
             self,
-            selector: #selector(windowGeometryChanged(_:)),
+            selector: #selector(geometryChanged(_:)),
             name: NSWindow.didMoveNotification,
             object: window
         )
         NotificationCenter.default.addObserver(
             self,
-            selector: #selector(windowGeometryChanged(_:)),
+            selector: #selector(geometryChanged(_:)),
             name: NSWindow.didResizeNotification,
             object: window
         )
@@ -191,6 +314,8 @@ private final class SidebarDropFrameView: NSView {
 
     private func removeWindowObservers() {
         guard let observedWindow else { return }
+        NotificationCenter.default.removeObserver(self, name: NSView.frameDidChangeNotification, object: nil)
+        NotificationCenter.default.removeObserver(self, name: NSView.boundsDidChangeNotification, object: nil)
         NotificationCenter.default.removeObserver(
             self,
             name: NSWindow.didMoveNotification,

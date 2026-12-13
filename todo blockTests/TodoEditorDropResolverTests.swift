@@ -3,6 +3,7 @@
 //  todo blockTests
 //
 
+import AppKit
 import CoreGraphics
 import XCTest
 @testable import todo_block
@@ -81,6 +82,52 @@ final class TodoEditorDropResolverTests: XCTestCase {
         XCTAssertEqual(invalidatedDestination, destination)
         session.end()
         session.clearSidebarTargets()
+    }
+
+    @MainActor
+    func testSidebarTargetFollowsItsVisibleRowAfterScrollAndRelayout() {
+        let session = TodoEditorDragSession.shared
+        let destination = SidebarDestination.month(year: 2026, month: 5)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 200, height: 180),
+            styleMask: [], backing: .buffered, defer: false
+        )
+        let scroll = NSScrollView(frame: window.contentLayoutRect)
+        window.contentView = scroll
+        let document = NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 500))
+        scroll.documentView = document
+        let row = NSTableRowView(frame: NSRect(x: 0, y: 100, width: 200, height: 36))
+        document.addSubview(row)
+        let target = SidebarDropFrameView(frame: row.bounds)
+        target.dragSession = session
+        target.destination = destination
+        row.addSubview(target)
+        scroll.contentView.scroll(to: .zero)
+        defer {
+            session.end()
+            target.removeFromSuperview()
+        }
+
+        func center() -> NSPoint {
+            let middle = NSPoint(x: target.bounds.midX, y: target.bounds.midY)
+            return window.convertPoint(toScreen: target.convert(middle, to: nil))
+        }
+        let original = center()
+        session.begin(itemId: UUID(), screenLocation: original)
+        XCTAssertEqual(session.hoveredSidebarDestination, destination)
+
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 60))
+        session.update(screenLocation: original)
+        XCTAssertNil(session.hoveredSidebarDestination)
+        let scrolled = center()
+        session.update(screenLocation: scrolled)
+        XCTAssertEqual(session.hoveredSidebarDestination, destination)
+
+        row.setFrameOrigin(NSPoint(x: 0, y: 144))
+        session.update(screenLocation: scrolled)
+        XCTAssertNil(session.hoveredSidebarDestination)
+        session.update(screenLocation: center())
+        XCTAssertEqual(session.hoveredSidebarDestination, destination)
     }
 
     @MainActor

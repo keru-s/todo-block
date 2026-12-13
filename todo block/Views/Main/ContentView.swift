@@ -29,13 +29,15 @@ struct ContentView: View {
             SidebarView(
                 selectedDestination: $selectedDestination
             )
-            .navigationSplitViewColumnWidth(min: 150, ideal: 180)
+            .navigationSplitViewColumnWidth(min: 150, ideal: 235)
         } detail: {
             MainDetailHostView(
                 selectedDestination: selectedDestination,
                 fallbackMonthDestination: lastMonthDestination
             )
+            .background(TodoDesignTokens.windowBackground.ignoresSafeArea())
         }
+        .toolbar(removing: .title)
         .frame(minWidth: 600, minHeight: 400)
         .coordinateSpace(name: "main-window")
         .overlay(alignment: .top) {

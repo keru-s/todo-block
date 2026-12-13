@@ -141,6 +141,7 @@ final class TodoEditorViewController: NSViewController {
         scrollView.autohidesScrollers = true
         scrollView.borderType = .noBorder
         scrollView.contentView = clipView
+        clipView.drawsBackground = false
 
         clipView.onBackgroundClick = { [weak self] in
             self?.handleBackgroundClick()
@@ -179,7 +180,7 @@ final class TodoEditorViewController: NSViewController {
 
     private func configureEmptyLabel() {
         emptyLabel.font = .preferredFont(forTextStyle: .body)
-        emptyLabel.textColor = .secondaryLabelColor
+        emptyLabel.textColor = TodoDesignTokens.muted
         emptyLabel.alignment = .center
         emptyLabel.lineBreakMode = .byWordWrapping
         emptyLabel.maximumNumberOfLines = 0
@@ -209,6 +210,7 @@ final class TodoEditorViewController: NSViewController {
             let existingSectionView = sectionViewsById[section.id]
             let sectionView = existingSectionView
                 ?? TodoEditorSectionView(snapshot: section, editorEntry: editorEntry)
+            sectionView.showsSeparator = offset < sections.count - 1
             sectionView.configureRow = { [weak self] rowView in
                 self?.configureCallbacks(for: rowView)
             }

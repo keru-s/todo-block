@@ -6,35 +6,55 @@
 import AppKit
 import SwiftUI
 
-/// 集中视图层使用的设计常量（间距/颜色/圆角）。
-///
-/// 字体不在本文件统一：现状 `.font(.system(size: N))` 与 `.weight(.medium/.semibold)` 组合较多，
-/// 抽 token 之前需要先确定一组语义化字体角色（body / heading / secondary / hint），属下一轮工作。
 enum TodoDesignTokens {
-    // MARK: - Layout
-
-    /// 单级缩进宽度。
     static let indentWidth: CGFloat = 24
+    static let paper = adaptive(0xFFFFFF, 0x16202E)
+    static let sidebar = adaptive(0xF0FAFF, 0x192B3D)
+    static let selection = adaptive(0xCCEFFF, 0x1C4769)
+    static let accent = adaptive(0x006EAC, 0x63D0FC, contrast: .labelColor)
+    static let urgent = adaptive(0xCE4B23, 0xFF9773, contrast: .labelColor)
+    static let ink = adaptive(0x152E40, 0xECF5FF, contrast: .labelColor)
+    static let muted = adaptive(0x536C7D, 0xA7BBCF, contrast: .labelColor)
+    static let outline = adaptive(0x6E879A, 0x839BB6, contrast: .labelColor)
+    static let rule = adaptive(0xE0ECF3, 0x2B3D50, contrast: .separatorColor)
+    static let windowBackground = Color(nsColor: paper)
+    static let selectionTint = Color(nsColor: selection)
+    static let tint = Color(nsColor: accent)
+    static let text = Color(nsColor: ink)
+    static let secondaryText = Color(nsColor: muted)
 
-    /// 列表中单条 item 的默认高度。
-    static let itemHeight: CGFloat = 28
+    private static func adaptive(_ light: Int, _ dark: Int, contrast: NSColor? = nil) -> NSColor {
+        func color(_ rgb: Int) -> NSColor {
+            NSColor(
+                srgbRed: CGFloat(rgb >> 16) / 255,
+                green: CGFloat(rgb >> 8 & 255) / 255,
+                blue: CGFloat(rgb & 255) / 255,
+                alpha: 1
+            )
+        }
 
-    // MARK: - Colors
+        let day = color(light)
+        let night = color(dark)
+        return NSColor(name: nil) { appearance in
+            switch appearance.bestMatch(from: [
+                .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua, .aqua, .darkAqua
+            ]) {
+            case .accessibilityHighContrastAqua: contrast ?? day
+            case .accessibilityHighContrastDarkAqua: contrast ?? night
+            case .darkAqua: night
+            default: day
+            }
+        }
+    }
+}
 
-    /// 分区背景的强调色。
-    static let bucketTint = Color.accentColor.opacity(0.05)
-
-    /// 行选中态的高亮色。
-    static let selectionTint = Color.accentColor.opacity(0.2)
-
-    /// 主窗口 / popover / 拖动预览的窗口背景
-    static let windowBackground = Color(NSColor.windowBackgroundColor)
-
-    // MARK: - Corners
-
-    /// 桶/卡片外框圆角
-    static let bucketCornerRadius: CGFloat = 8
-
-    /// 拖动预览圆角（更紧凑）
-    static let dragPreviewCornerRadius: CGFloat = 6
+extension ToolbarContent {
+    @ToolbarContentBuilder
+    func withoutToolbarGlass() -> some ToolbarContent {
+        if #available(macOS 26.0, *) {
+            sharedBackgroundVisibility(.hidden)
+        } else {
+            self
+        }
+    }
 }
