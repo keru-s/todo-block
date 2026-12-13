@@ -25,19 +25,34 @@ enum TodoIndentRule {
                 items[$0].isCompleted
             }
             guard !hidden.contains(start) else { return [] }
-            let previous = (0..<start).last { !hidden.contains($0) }
-            let gap = (previous.map { $0 + 1 } ?? 0)..<start
-            target = gap.first { levels[$0] <= levels[start] } ?? start
-            if target < start {
-                // 已勾选的同级项若仍有未完成后代，就仍是可见的父项。
-                guard let previous,
-                      let parent = (0...previous).last(where: { levels[$0] <= levels[start] }),
-                      levels[parent] == levels[start], !hidden.contains(parent)
-                else { return [] }
+            if delta < 0 {
+                // 反缩进不能把后面的隐藏同级分支收为子项。越过整个分支，保留其原父项。
+                var end = range.upperBound
+                let newLevel = after[0].indentLevel
+                var wouldAdoptHiddenSibling = false
+                while end < items.count, levels[end] > newLevel {
+                    if levels[end] == levels[start], hidden.contains(end) {
+                        wouldAdoptHiddenSibling = true
+                    }
+                    end += 1
+                }
+                if wouldAdoptHiddenSibling { target = end }
+            } else {
+                let previous = (0..<start).last { !hidden.contains($0) }
+                let gap = (previous.map { $0 + 1 } ?? 0)..<start
+                target = gap.first { levels[$0] <= levels[start] } ?? start
+                if target < start {
+                    // 已勾选的同级项若仍有未完成后代，就仍是可见的父项。
+                    guard let previous,
+                          let parent = (0...previous).last(where: { levels[$0] <= levels[start] }),
+                          levels[parent] == levels[start], !hidden.contains(parent)
+                    else { return [] }
+                }
+            }
 
-                // 在可见父项已有的子项之后、隐藏分支之前插入整组。
+            if target != start {
                 let lower = items[target - 1].sortOrder
-                let upper = items[target].sortOrder
+                let upper = target < items.count ? items[target].sortOrder : lower + 1000
                 let step = (upper - lower) / Double(after.count + 1)
                 var lastOrder = lower
                 for index in after.indices {
@@ -49,14 +64,18 @@ enum TodoIndentRule {
             }
         }
 
-        // 父项不能再深入时，逐行加一可能把两个同级子项变成父子。
-        if delta > 0, after.count > 1 {
+        // 跳级时逐行加减可能把同级子项变成父子。反缩进只在归属会改变时按实际级差平移。
+        if after.count > 1 {
             let proposed = TodoHierarchyBlockEngine.normalizedIndentLevels(
                 after.map(\.indentLevel), baseIndentLevel: target == 0 ? 0 : levels[target - 1] + 1
             )
-            guard proposed.indices.allSatisfy({
-                proposed[$0] - proposed[0] == levels[start + $0] - levels[start]
-            }) else { return [] }
+            let expected = levels[range].map { proposed[0] + ($0 - levels[start]) }
+            if proposed != expected {
+                guard delta < 0 else { return [] }
+                for index in after.indices {
+                    after[index] = after[index].replacing(indentLevel: expected[index])
+                }
+            }
         }
         return zip(before, after).map { TodoItemTransition(before: $0.0, after: $0.1) }
     }

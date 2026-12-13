@@ -546,7 +546,10 @@ extension TodoStore {
     }
 
     func outdentItem(_ item: TodoItem, selectionManager: SelectionManager? = nil) {
-        changeIndent(of: item, requestedDelta: -1, selectionManager: selectionManager)
+        changeIndent(
+            of: item, requestedDelta: -1, hidingCompleted: selectionManager?.hidesCompletedItems ?? false,
+            selectionManager: selectionManager
+        )
     }
 
     private func changeIndent(

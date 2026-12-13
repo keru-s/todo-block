@@ -589,6 +589,120 @@ final class TodoListActionModuleEditorActionsTests: XCTestCase {
         XCTAssertEqual(rows.map(\.indentLevel), [0, 1, 2, 2])
     }
 
+    func testOutdentKeepsHiddenSiblingBeyondAVisibleBranchWithItsParent() {
+        let store = TodoStore.shared
+        let (rows, section) = outline([
+            (0, false), (1, false), (1, false), (2, false), (1, true), (2, true), (0, false)
+        ], focus: 1)
+        let ids = rows.map(\.id)
+        selectionManager.hidesCompletedItems = true
+        makeModule(store: store).editorEntry.outdent(ids[1])
+        let after = store.items(in: section.destination)
+        XCTAssertEqual(after.map(\.id), [0, 2, 3, 4, 5, 1, 6].map { ids[$0] })
+        XCTAssertEqual(TodoHierarchyBlockEngine.block(startingAt: 0, in: after)?.itemIds, [0, 2, 3, 4, 5].map { ids[$0] })
+        XCTAssertTrue(selectionManager.deleteItems([ids[1]], store: store))
+        XCTAssertEqual(store.items(in: section.destination).map(\.id), [0, 2, 3, 4, 5, 6].map { ids[$0] })
+        XCTAssertTrue(store.undo())
+        XCTAssertTrue(store.undo())
+        XCTAssertEqual(store.items(in: section.destination).map(\.id), ids)
+    }
+
+    func testOutdentAcrossHiddenBranchKeepsSkippedChildrenAndLaterRootIndependent() {
+        let store = TodoStore.shared
+        let (rows, section) = outline([
+            (0, false), (2, false), (2, false), (2, false), (1, true), (2, true), (0, false)
+        ], focus: 1)
+        let ids = rows.map(\.id)
+        let original = rows.map(TodoItemSnapshot.init)
+        selectionManager.hidesCompletedItems = true
+        let entry = makeModule(store: store).editorEntry
+        entry.outdent(ids[1])
+        XCTAssertEqual(rows.map(\.indentLevel), [0, 1, 2, 2, 1, 2, 0])
+        entry.outdent(ids[1])
+        let moved = store.items(in: section.destination)
+        XCTAssertEqual(moved.map(\.id), [0, 4, 5, 1, 2, 3, 6].map { ids[$0] })
+        XCTAssertEqual(TodoHierarchyBlockEngine.normalizedIndentLevels(in: moved), [0, 1, 2, 0, 1, 1, 0])
+        XCTAssertTrue(selectionManager.deleteItems([ids[2]], store: store))
+        XCTAssertEqual(store.items(in: section.destination).map(\.id), [0, 4, 5, 1, 3, 6].map { ids[$0] })
+        for _ in 0..<3 { XCTAssertTrue(store.undo()) }
+        XCTAssertTrue(zip(original, store.items(in: section.destination)).allSatisfy { $0.matchesUserState(of: $1) })
+    }
+
+    func testFilteredMoveDownKeepsValidTargetsWhenAFormerParentDisappears() {
+        let store = TodoStore.shared
+        let (rows, section) = outline([
+            (0, false), (0, false), (2, false), (1, true), (3, false), (0, false), (3, false)
+        ], focus: 0)
+        let ids = rows.map(\.id)
+        let original = rows.map(TodoItemSnapshot.init)
+        selectionManager.hidesCompletedItems = true
+        selectionManager.configureSelection(focusedItemId: .some(ids[0]), selectedItemIds: [ids[0], ids[2], ids[4]])
+        let module = makeModule(store: store)
+        XCTAssertEqual(module.commandAvailability(.moveDown), .available)
+        XCTAssertEqual(module.perform(.moveDown), .performed)
+        XCTAssertEqual(store.items(in: section.destination).map(\.id), [1, 3, 0, 5, 2, 4, 6].map { ids[$0] })
+        XCTAssertTrue(store.undo())
+        XCTAssertTrue(zip(original, store.items(in: section.destination)).allSatisfy { $0.matchesUserState(of: $1) })
+    }
+
+    func testMultiMoveCannotCrossAnotherSelectedRootAtADifferentDepth() {
+        let store = TodoStore.shared
+        let (rows, section) = outline([(0, false), (1, false), (1, false), (0, false)], focus: 2)
+        let ids = rows.map(\.id)
+        let module = makeModule(store: store)
+        selectionManager.configureSelection(focusedItemId: .some(ids[2]), selectedItemIds: [ids[2], ids[3]])
+        for hidden in [false, true] {
+            selectionManager.hidesCompletedItems = hidden
+            XCTAssertEqual(module.commandAvailability(.moveUp), .unavailable(nil))
+            XCTAssertEqual(module.perform(.moveUp), .noChange)
+            XCTAssertEqual(store.items(in: section.destination).map(\.id), ids)
+            XCTAssertFalse(store.canUndo)
+        }
+    }
+
+    func testFilteredOutdentRoundTripPreservesHiddenSiblingWhenDeleting() {
+        let store = TodoStore.shared
+        let (rows, section) = outline([(0, false), (1, false), (1, true), (0, false)], focus: 3)
+        let ids = rows.map(\.id)
+        let original = rows.map(TodoItemSnapshot.init)
+        let entry = makeModule(store: store).editorEntry
+        func items() -> [TodoItem] { store.items(in: section.destination) }
+        for hidden in [true, false] {
+            selectionManager.hidesCompletedItems = hidden
+            for _ in 0..<2 { entry.indent(ids[3]) }
+            XCTAssertEqual(items().map(\.indentLevel), hidden ? [0, 1, 2, 1] : [0, 1, 1, 2])
+            for _ in 0..<2 { entry.outdent(ids[3]) }
+            XCTAssertEqual(items().map(\.id), ids)
+            XCTAssertEqual(TodoHierarchyBlockEngine.block(startingAt: 0, in: items())?.itemIds, Array(ids.prefix(3)))
+            XCTAssertTrue(selectionManager.deleteItems([ids[3]], store: store))
+            XCTAssertEqual(items().map(\.id), Array(ids.prefix(3)))
+            for _ in 0..<5 { XCTAssertTrue(store.undo()) }
+            XCTAssertFalse(store.canUndo)
+            XCTAssertTrue(zip(original, items()).allSatisfy { $0.matchesUserState(of: $1) })
+        }
+    }
+
+    func testMoveUpPreservesSelectionOrderWhenParentBecomesHidden() {
+        let store = TodoStore.shared
+        let (rows, section) = outline([(0, true), (1, false), (0, false)], focus: 1)
+        let ids = rows.map(\.id)
+        let original = rows.map(TodoItemSnapshot.init)
+        let module = makeModule(store: store)
+        selectionManager.configureSelection(focusedItemId: .some(ids[1]), selectedItemIds: [ids[1], ids[2]])
+        for hidden in [true, false] {
+            selectionManager.hidesCompletedItems = hidden
+            XCTAssertEqual(module.commandAvailability(.moveUp), .available)
+            XCTAssertEqual(module.perform(.moveUp), .performed)
+            let moved = store.items(in: section.destination)
+            XCTAssertEqual(moved.map(\.id), [ids[1], ids[2], ids[0]])
+            XCTAssertEqual(selectionManager.visibleItems(in: moved).map(\.id), hidden ? [ids[1], ids[2]] : [ids[1], ids[2], ids[0]])
+            XCTAssertTrue(store.undo())
+            XCTAssertTrue(zip(original, store.items(in: section.destination)).allSatisfy { $0.matchesUserState(of: $1) })
+            XCTAssertEqual(selectionManager.selectedItemIds, [ids[1], ids[2]])
+            XCTAssertFalse(store.canUndo)
+        }
+    }
+
     func testMovingUpPastHiddenSiblingDoesNotAdoptSkippedLevelNeighbor() {
         let store = TodoStore.shared
         // A、B、H、C。B 连按两次 Tab，实际仍是 A 的直接子项。

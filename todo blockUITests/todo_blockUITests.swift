@@ -190,6 +190,61 @@ final class todo_blockUITests: XCTestCase {
     }
 
     @MainActor
+    func testFilteredOutdentRoundTripDoesNotDeleteHiddenSibling() throws {
+        let (app, titles) = try seededOutline("""
+            - [ ] A
+              - [ ] B
+              - [x] H
+            - [ ] C
+            """)
+        func row(_ title: String) -> XCUIElement {
+            titles.matching(NSPredicate(format: "value == %@", title)).firstMatch
+        }
+        let c = row("C")
+        c.click()
+        for _ in 0..<2 { app.typeKey(.tab, modifierFlags: []) }
+        XCTAssertGreaterThan(c.frame.minX, row("B").frame.minX)
+        for _ in 0..<2 { app.typeKey(.tab, modifierFlags: .shift) }
+        XCTAssertEqual(c.frame.minX, row("A").frame.minX, accuracy: 1)
+        app.typeKey("a", modifierFlags: .command)
+        app.typeKey(.delete, modifierFlags: [])
+        app.typeKey(.delete, modifierFlags: [])
+        XCTAssertFalse(c.exists)
+        // 进度包含隐藏项。启动参数固定隐藏状态，避免切换用户的持久偏好。
+        let header = app.todoMainWindow().staticTexts
+        XCTAssertTrue(header["共 3 项，已完成 1 项"].waitForExistence(timeout: 3))
+        app.typeKey("z", modifierFlags: .command)
+        app.typeKey("z", modifierFlags: .command)
+        XCTAssertTrue(c.waitForExistence(timeout: 3))
+        XCTAssertTrue(header["共 4 项，已完成 1 项"].exists)
+    }
+
+    @MainActor
+    func testMenuMoveKeepsOrderWhenCompletedParentDisappears() throws {
+        let (app, titles) = try seededOutline("""
+            - [x] A
+              - [ ] B
+            - [ ] C
+            """)
+        func row(_ title: String) -> XCUIElement {
+            titles.matching(NSPredicate(format: "value == %@", title)).firstMatch
+        }
+        let a = row("A"), b = row("B"), c = row("C")
+        XCTAssertTrue(a.exists)
+        b.click(forDuration: 0.8, thenDragTo: c)
+        XCTAssertTrue(app.todoMainWindow().staticTexts["已选 2 项"].waitForExistence(timeout: 3))
+        let menu = app.menuBars.menuBarItems["排序"]
+        menu.click()
+        menu.menuItems["上移当前待办"].click()
+        XCTAssertTrue(a.waitForNonExistence(timeout: 3))
+        XCTAssertLessThan(b.frame.minY, c.frame.minY)
+        app.typeKey("z", modifierFlags: .command)
+        XCTAssertTrue(a.waitForExistence(timeout: 3))
+        XCTAssertLessThan(a.frame.minY, b.frame.minY)
+        XCTAssertLessThan(b.frame.minY, c.frame.minY)
+    }
+
+    @MainActor
     func testMovingUpPastHiddenSiblingDoesNotAdoptSkippedLevelNeighbor() throws {
         let (app, titles) = try seededOutline("""
             - [ ] A

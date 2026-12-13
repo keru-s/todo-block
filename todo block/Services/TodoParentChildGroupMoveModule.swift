@@ -352,22 +352,37 @@ final class TodoParentChildGroupMoveModule {
         items: [TodoItem]
     ) -> [TodoItemTransition]? {
         let beforeSnapshots = items.map(TodoItemSnapshot.init)
-        var workingSnapshots = beforeSnapshots
         let moveOrder = direction == .up ? rootIds : Array(rootIds.reversed())
-
-        for rootId in moveOrder {
-            guard let moved = plannedMove(
-                itemId: rootId,
-                direction: direction,
-                snapshots: workingSnapshots
-            ) else {
-                return nil
+        let roots = Set(rootIds)
+        func plan(fixedHiddenIds: Set<UUID>? = nil) -> [TodoItemSnapshot]? {
+            var working = beforeSnapshots
+            for rootId in moveOrder {
+                guard let moved = plannedMove(
+                    itemId: rootId, direction: direction, snapshots: working, fixedHiddenIds: fixedHiddenIds
+                ) else { return nil }
+                working = moved
             }
-            workingSnapshots = moved
+            return working
         }
 
+        guard var workingSnapshots = plan() else { return nil }
         if rootIds.count > 1 {
-            separateSelectedGroups(Set(rootIds), in: &workingSnapshots)
+            func preservesOrder(_ rows: [TodoItemSnapshot]) -> Bool {
+                rows.lazy.filter { roots.contains($0.id) }.map(\.id).elementsEqual(rootIds)
+            }
+            // 逐组移动可能让已完成的父项中途消失，后一组就会越过前一组。
+            // 仅在错序时用命令开始时的可见范围重算，仍会错序则整次保持原位。
+            if !preservesOrder(workingSnapshots) {
+                guard selectionManager.hidesCompletedItems else { return nil }
+                let levels = TodoHierarchyBlockEngine.normalizedIndentLevels(in: items)
+                let hidden = TodoHierarchyBlockEngine.hiddenCompletedIndices(normalizedLevels: levels) {
+                    beforeSnapshots[$0].isCompleted
+                }
+                let hiddenIds = Set(hidden.map { beforeSnapshots[$0].id })
+                guard let stable = plan(fixedHiddenIds: hiddenIds), preservesOrder(stable) else { return nil }
+                workingSnapshots = stable
+            }
+            separateSelectedGroups(roots, in: &workingSnapshots)
         }
 
         let afterById = Dictionary(uniqueKeysWithValues: workingSnapshots.map { ($0.id, $0) })
@@ -402,7 +417,8 @@ final class TodoParentChildGroupMoveModule {
     private func plannedMove(
         itemId: UUID,
         direction: TodoParentChildGroupMoveDirection,
-        snapshots: [TodoItemSnapshot]
+        snapshots: [TodoItemSnapshot],
+        fixedHiddenIds: Set<UUID>?
     ) -> [TodoItemSnapshot]? {
         guard let currentIndex = snapshots.firstIndex(where: { $0.id == itemId }) else {
             return nil
@@ -412,11 +428,16 @@ final class TodoParentChildGroupMoveModule {
             baseIndentLevel: 0
         )
         // 菜单与快捷键共用此计划。只从可见分支选目标，移动范围仍包含完整子树。
-        let hidden = selectionManager.hidesCompletedItems
-            ? TodoHierarchyBlockEngine.hiddenCompletedIndices(normalizedLevels: indentLevels) {
+        let hidden: IndexSet
+        if let fixedHiddenIds {
+            hidden = IndexSet(snapshots.indices.filter { fixedHiddenIds.contains(snapshots[$0].id) })
+        } else if selectionManager.hidesCompletedItems {
+            hidden = TodoHierarchyBlockEngine.hiddenCompletedIndices(normalizedLevels: indentLevels) {
                 snapshots[$0].isCompleted
             }
-            : IndexSet()
+        } else {
+            hidden = IndexSet()
+        }
         guard !hidden.contains(currentIndex) else { return nil }
         let movingRange = TodoHierarchyBlockEngine.blockRange(startingAt: currentIndex, indentLevels: indentLevels)
         let rootIndentLevel = indentLevels[currentIndex]
