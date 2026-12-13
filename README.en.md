@@ -33,9 +33,9 @@ This 77-second walkthrough follows a photo exhibition checklist. Break down the 
 
 [![Play the Waterlight demo. Four blue tiles float on sunlit water.](docs/media/waterlight-cover.jpg)](docs/media/todo-block-waterlight.mp4?raw=true)
 
-[Video file](docs/media/todo-block-waterlight.mp4) · 1080p · 18.8 MiB
+[Video file](docs/media/todo-block-waterlight.mp4) · 1080p · 19.3 MiB
 
-`00:14` Split a task　`00:34` Move across months　`00:38` Carry over　`00:55` Menu bar
+`00:14` Split a task　`00:34` Move across months　`00:38` Carry over　`00:55` Menu bar　`01:07` Import a backup
 
 ## Start with one line
 
@@ -84,6 +84,8 @@ Click the month in the sidebar or start dragging to reveal the year grid. A dot 
 
 Keep undated work in Long Term (长期), under Urgent (紧急) or Important (重要). Click the checklist in the top right to hide completed tasks. Its blue background and empty circles indicate that the filter is on. The progress ring still counts the entire group, and unfinished tasks keep their parent context.
 
+In the schedule and Long Term, `Tab` skips hidden tasks. If indenting would put a task under a hidden parent, the app looks up the list for a visible task at the same level. If it finds none, the task stays in place.
+
 <img src="docs/images/long-term.png" width="760" alt="Long Term in dark mode with the filter active. Two urgent tasks are visible and the ring shows one of three complete.">
 
 - **Menu bar** — Click the four stacked tiles to add, edit, or check off tasks for today. The main window’s filter leaves this list unchanged.
@@ -95,10 +97,12 @@ Keep undated work in Long Term (长期), under Urgent (紧急) or Important (重
 
 Choose File → Export Backup (导出备份…) to save tasks and date groups as JSON. On another Mac, choose File → Import Backup (导入备份…) and review the preview before confirming the merge. Tasks missing from the backup stay on the receiving Mac.
 
-<details>
-<summary>See the import preview and how to restore the previous state</summary>
+The summary on the left counts both tasks and date groups. On the right, **采用** marks the version the app will keep. In this example, the app takes the print review task from the backup and keeps the local task about opening hours. In each case, the most recent edit wins. When the timestamps match but the contents differ, the app keeps the local version.
 
-<img src="docs/images/backup-preview.png" width="560" alt="Import preview showing additions, updates, local versions kept, and unchanged entries, with a comparison of individual changes">
+<img src="docs/images/backup-preview.png" width="800" alt="Import preview showing one addition, one update, one local version kept, and 26 unchanged records. Two comparisons highlight the chosen titles.">
+
+<details>
+<summary>How to restore the state before an import</summary>
 
 When a recovery point is available, File → 恢复到最近一次导入前… restores every task and group to the state just before the last import. **This also discards additions and edits made since the import.** Export another backup first if you need those changes. The recovery point is single-use and separate from the regular `⌘ Z` history.
 
@@ -128,7 +132,7 @@ Run these commands from the repository root. Set `TODO_DEV_TEAM` to select a dif
 ./scripts/ui-harness/run.sh
 ```
 
-The first command runs unit tests in the background with an in-memory store. Some tests change the clipboard. The second launches the [standalone UI harness](scripts/ui-harness/README.md) for drag and drop, date changes, text composition, and save failures. Relaunch the harness to reset its sample tasks.
+The first command runs unit tests in the background with an in-memory store. Some tests change the clipboard. The second launches the [standalone UI harness](scripts/ui-harness/README.md) for drag and drop, indentation, date changes, text composition, save failures, and import previews. Relaunch the harness to reset its sample tasks.
 
 [Build and verification notes](AGENTS.md) · [Architecture](docs/agents/architecture.md) · [Domain terms](CONTEXT.md) · [Packaging](PACKAGING.md) · [Release workflow](.github/workflows/objective-c-xcode.yml)
 
