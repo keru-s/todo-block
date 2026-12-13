@@ -366,12 +366,36 @@ final class TodoParentChildGroupMoveModule {
             workingSnapshots = moved
         }
 
+        if rootIds.count > 1 {
+            separateSelectedGroups(Set(rootIds), in: &workingSnapshots)
+        }
+
         let afterById = Dictionary(uniqueKeysWithValues: workingSnapshots.map { ($0.id, $0) })
         return beforeSnapshots.compactMap { before in
             guard let after = afterById[before.id], before.matchesUserState(of: after) == false else {
                 return nil
             }
             return TodoItemTransition(before: before, after: after)
+        }
+    }
+
+    // 多选时按原有顺序逐组移动。越过同一个父项后，后移的组可能进入先移的组。
+    // 只调整包含多个原始组根的分支，让各组的后代随各自的根一起平移。
+    private func separateSelectedGroups(_ roots: Set<UUID>, in snapshots: inout [TodoItemSnapshot]) {
+        let levels = TodoHierarchyBlockEngine.normalizedIndentLevels(snapshots.map(\.indentLevel), baseIndentLevel: 0)
+        var end = 0
+        for start in snapshots.indices where start >= end && roots.contains(snapshots[start].id) {
+            let range = blockRange(startingAt: start, indentLevels: levels)
+            end = range.upperBound
+            guard range.dropFirst().contains(where: { roots.contains(snapshots[$0].id) }) else { continue }
+
+            var reduction = 0
+            for index in range {
+                if roots.contains(snapshots[index].id) {
+                    reduction = levels[index] - levels[start]
+                }
+                snapshots[index] = snapshots[index].replacing(indentLevel: levels[index] - reduction)
+            }
         }
     }
 

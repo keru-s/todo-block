@@ -298,6 +298,38 @@ final class todo_blockUITests: XCTestCase {
     }
 
     @MainActor
+    func testMovingTwoSelectedChildrenAboveTheirParentKeepsThemIndependent() throws {
+        let (app, titles) = try seededOutline("""
+            - [ ] A
+              - [ ] B
+              - [ ] C
+            """, showsCompleted: true)
+        func row(_ title: String) -> XCUIElement {
+            titles.matching(NSPredicate(format: "value == %@", title)).firstMatch
+        }
+        let a = row("A"), b = row("B"), c = row("C")
+        b.click(forDuration: 0.8, thenDragTo: c)
+        XCTAssertTrue(app.todoMainWindow().staticTexts["已选 2 项"].waitForExistence(timeout: 3))
+        let menu = app.menuBars.menuBarItems["排序"]
+        menu.click()
+        let up = menu.menuItems["上移当前待办"]
+        XCTAssertTrue(up.waitForExistence(timeout: 3))
+        XCTAssertTrue(up.isEnabled)
+        up.click()
+        XCTAssertLessThan(b.frame.minY, c.frame.minY)
+        XCTAssertLessThan(c.frame.minY, a.frame.minY)
+        XCTAssertEqual(b.frame.minX, c.frame.minX, accuracy: 1)
+        b.click()
+        XCTAssertFalse(app.todoMainWindow().staticTexts["已选 2 项"].exists)
+        app.typeKey("a", modifierFlags: .command)
+        app.typeKey(.delete, modifierFlags: [])
+        app.typeKey(.delete, modifierFlags: [])
+        XCTAssertFalse(b.exists)
+        XCTAssertTrue(c.exists, "只删除 B，C 必须保留")
+        XCTAssertTrue(a.exists)
+    }
+
+    @MainActor
     func testFilteredLastChildCannotMoveIntoAHiddenRootByMenuOrShortcut() throws {
         let (app, alpha, beta, gamma) = try filteredList()
         beta.click()

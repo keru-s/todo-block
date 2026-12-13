@@ -787,6 +787,54 @@ final class TodoListActionModuleEditorActionsTests: XCTestCase {
         XCTAssertFalse(store.canUndo)
     }
 
+    func testMovingSelectedSiblingsAboveParentCannotMakeOneOwnTheOther() {
+        let store = TodoStore.shared
+        let (rows, section) = outline([(0, false), (1, false), (1, false)], focus: 1)
+        let ids = rows.map(\.id)
+        selectionManager.configureSelection(focusedItemId: .some(ids[1]), selectedItemIds: [ids[1], ids[2]])
+        let module = makeModule(store: store)
+        XCTAssertEqual(module.commandAvailability(.moveUp), .available)
+        XCTAssertFalse(store.canUndo)
+        XCTAssertEqual(module.perform(.moveUp), .performed)
+        let after = store.items(in: section.destination)
+        XCTAssertEqual(after.map(\.id), [ids[1], ids[2], ids[0]])
+        XCTAssertEqual(after.map(\.indentLevel), [0, 0, 0])
+        XCTAssertEqual(TodoHierarchyBlockEngine.block(startingAt: 0, in: after)?.itemIds, [ids[1]])
+        XCTAssertTrue(selectionManager.deleteItems([ids[1]], store: store))
+        XCTAssertEqual(store.items(in: section.destination).map(\.id), [ids[2], ids[0]])
+        XCTAssertTrue(store.undo())
+        XCTAssertTrue(store.undo())
+        let restored = store.items(in: section.destination)
+        XCTAssertEqual(restored.map(\.id), ids)
+        XCTAssertEqual(restored.map(\.indentLevel), [0, 1, 1])
+        XCTAssertEqual(selectionManager.selectedItemIds, [ids[1], ids[2]])
+        XCTAssertFalse(store.canUndo)
+        XCTAssertTrue(store.redo())
+        XCTAssertEqual(store.items(in: section.destination).map(\.indentLevel), [0, 0, 0])
+    }
+
+    func testMenuMovesSelectedBranchesUpPastHiddenSiblingWithoutAdoptingEachOther() {
+        let store = TodoStore.shared
+        let (rows, section) = outline([
+            (0, false), (2, false), (2, true), (1, true), (1, false), (2, false), (2, false)
+        ], focus: 1)
+        let ids = rows.map(\.id)
+        selectionManager.hidesCompletedItems = true
+        selectionManager.configureSelection(focusedItemId: .some(ids[4]), selectedItemIds: [ids[1], ids[4]])
+        let module = makeModule(store: store)
+        XCTAssertEqual(module.perform(.moveUp), .performed)
+        let after = store.items(in: section.destination)
+        XCTAssertEqual(after.map(\.id), [1, 2, 4, 5, 6, 0, 3].map { ids[$0] })
+        XCTAssertEqual(after.map(\.indentLevel), [0, 1, 0, 1, 1, 0, 1])
+        XCTAssertEqual(TodoHierarchyBlockEngine.block(startingAt: 0, in: after)?.itemIds, [ids[1], ids[2]])
+        XCTAssertEqual(TodoHierarchyBlockEngine.block(startingAt: 2, in: after)?.itemIds, Array(ids[4...6]))
+        XCTAssertEqual(selectionManager.visibleItems(in: after).map(\.id), [1, 4, 5, 6, 0].map { ids[$0] })
+        XCTAssertTrue(store.undo())
+        XCTAssertEqual(store.items(in: section.destination).map(\.id), ids)
+        XCTAssertEqual(rows.map(\.indentLevel), [0, 2, 2, 1, 1, 2, 2])
+        XCTAssertFalse(store.canUndo)
+    }
+
     func testFilteredMovePastSkippedLevelCannotAdoptThatRowUnderHiddenChild() {
         let store = TodoStore.shared
         let (rows, section) = outline([(0, false), (3, false), (1, false), (2, true)], focus: 2)
