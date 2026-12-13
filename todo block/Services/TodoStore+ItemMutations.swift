@@ -578,9 +578,10 @@ extension TodoStore {
         var newSnapshots = oldSnapshots.enumerated().map { offset, snapshot in
             snapshot.replacing(indentLevel: blockIndentLevels[offset] + appliedDelta)
         }
+        let levels = TodoHierarchyBlockEngine.normalizedIndentLevels(in: destinationItems)
+        var target = itemIndex
         if hidingCompleted {
             // 连按 Tab 时视图可能尚未刷新。隐藏范围和父项都按当前顺序与层级查找。
-            let levels = TodoHierarchyBlockEngine.normalizedIndentLevels(in: destinationItems)
             let hidden = TodoHierarchyBlockEngine.hiddenCompletedIndices(normalizedLevels: levels) {
                 destinationItems[$0].isCompleted
             }
@@ -588,7 +589,7 @@ extension TodoStore {
             let preceding = destinationItems[..<itemIndex]
             let lastVisible = preceding.indices.last { !hidden.contains($0) }
             let gap = (lastVisible.map { $0 + 1 } ?? 0)..<itemIndex
-            let target = gap.first { levels[$0] <= block.rootIndentLevel } ?? itemIndex
+            target = gap.first { levels[$0] <= block.rootIndentLevel } ?? itemIndex
             if target < itemIndex {
                 // 已勾选的同级项若仍有未完成后代，就仍是可见的父项。
                 guard let lastVisible,
@@ -608,21 +609,17 @@ extension TodoStore {
                     previous = order
                 }
             }
+        }
 
-            // 父项已在可达的最深一级时，整体加一仍可能把组内相邻子项变成父子。
-            // 只拦截会让隐藏分支获得未完成后代的操作。
-            if hidden.intersects(integersIn: block.range) {
-                let proposed = TodoHierarchyBlockEngine.normalizedIndentLevels(
-                    newSnapshots.map(\.indentLevel),
-                    baseIndentLevel: target == 0 ? 0 : levels[target - 1] + 1
-                )
-                let hiddenAfter = TodoHierarchyBlockEngine.hiddenCompletedIndices(normalizedLevels: proposed) {
-                    newSnapshots[$0].isCompleted
-                }
-                guard newSnapshots.indices.allSatisfy({
-                    !hidden.contains(itemIndex + $0) || hiddenAfter.contains($0)
-                }) else { return }
-            }
+        // 父项不能再深入时，逐行加一可能把两个同级子项变成父子。只允许整组保留相对层级的缩进。
+        if appliedDelta > 0, newSnapshots.count > 1 {
+            let proposed = TodoHierarchyBlockEngine.normalizedIndentLevels(
+                newSnapshots.map(\.indentLevel),
+                baseIndentLevel: target == 0 ? 0 : levels[target - 1] + 1
+            )
+            guard proposed.indices.allSatisfy({
+                proposed[$0] - proposed[0] == levels[itemIndex + $0] - block.rootIndentLevel
+            }) else { return }
         }
         let selectionTransitions: [TodoSelectionTransition] = selectionManager.map { manager in
             let state = TodoSelectionState(selectionManager: manager)

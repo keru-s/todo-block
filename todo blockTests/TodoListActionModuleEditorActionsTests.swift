@@ -643,6 +643,20 @@ final class TodoListActionModuleEditorActionsTests: XCTestCase {
         XCTAssertFalse(store.canUndo)
     }
 
+    func testTabCannotTurnTwoSiblingsIntoParentAndChildAtTheFirstRow() {
+        let store = TodoStore.shared
+        let (rows, section) = outline([(0, false), (1, false), (1, false)], focus: 0)
+        let module = makeModule(store: store)
+        for hidden in [false, true] {
+            selectionManager.hidesCompletedItems = hidden
+            module.editorEntry.indent(rows[0].id)
+            let after = store.items(in: section.destination)
+            XCTAssertEqual(after.map(\.indentLevel), [0, 1, 1])
+            XCTAssertEqual(TodoHierarchyBlockEngine.block(startingAt: 1, in: after)?.itemIds, [rows[1].id])
+            XCTAssertFalse(store.canUndo)
+        }
+    }
+
     func testFilteredMovePastSkippedLevelCannotAdoptThatRowUnderHiddenChild() {
         let store = TodoStore.shared
         let (rows, section) = outline([(0, false), (3, false), (1, false), (2, true)], focus: 2)

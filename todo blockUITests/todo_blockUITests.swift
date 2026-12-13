@@ -240,9 +240,30 @@ final class todo_blockUITests: XCTestCase {
         XCTAssertFalse(c.exists)
         XCTAssertTrue(b.exists, "删除 C 不应带走 B")
         XCTAssertFalse(h.exists)
+        // 删除空行和清空标题是两次独立编辑。
+        app.typeKey("z", modifierFlags: .command)
+        XCTAssertEqual(titles.count, 3)
         app.typeKey("z", modifierFlags: .command)
         XCTAssertTrue(c.waitForExistence(timeout: 3))
         XCTAssertEqual(b.frame.minX, c.frame.minX, accuracy: 1)
+    }
+
+    @MainActor
+    func testTabOnFirstRootCannotMakeDeletionAffectBothChildren() throws {
+        let (app, titles) = try seededOutline("""
+            - [ ] A
+              - [ ] B
+              - [ ] C
+            """, showsCompleted: true)
+        let a = titles.element(boundBy: 0), b = titles.element(boundBy: 1)
+        a.click()
+        app.typeKey(.tab, modifierFlags: [])
+        b.click()
+        app.typeKey("a", modifierFlags: .command)
+        app.typeKey(.delete, modifierFlags: [])
+        app.typeKey(.delete, modifierFlags: [])
+        XCTAssertEqual(titles.count, 2)
+        XCTAssertEqual(titles.element(boundBy: 1).value as? String, "C")
     }
 
     @MainActor
