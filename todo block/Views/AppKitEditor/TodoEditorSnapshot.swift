@@ -20,17 +20,13 @@ struct TodoEditorSectionSnapshot: Equatable, Identifiable {
     var allItems: [TodoEditorItemSnapshot] { unfiltered ?? items }
 
     func hidingCompleted() -> Self {
-        var visible: [TodoEditorItemSnapshot] = []
-        for item in allItems.reversed() {
-            // 有未完成后代时保留祖先，避免子项在视觉上挂到另一个父项。
-            if !item.isCompleted || (visible.last?.indentLevel ?? -1) > item.indentLevel {
-                visible.append(item)
-            }
-        }
-        guard visible.count != items.count else { return self }
+        guard unfiltered == nil, items.contains(where: \.isCompleted) else { return self }
+        let levels = TodoHierarchyBlockEngine.normalizedIndentLevels(items.map(\.indentLevel), baseIndentLevel: 0)
+        let hidden = TodoHierarchyBlockEngine.hiddenCompletedIndices(normalizedLevels: levels) { items[$0].isCompleted }
+        guard !hidden.isEmpty else { return self }
         var result = self
-        result.unfiltered = allItems
-        result.items = visible.reversed()
+        result.unfiltered = items
+        result.items = items.indices.compactMap { hidden.contains($0) ? nil : items[$0] }
         return result
     }
 
@@ -46,7 +42,8 @@ struct TodoEditorSectionSnapshot: Equatable, Identifiable {
         guard let unfiltered, indentLevel > 0, index > 0 else { return end }
         let start = sourceIndex(forVisibleIndex: index - 1) + 1
         guard start < end else { return end }
-        return unfiltered[start..<end].firstIndex { $0.indentLevel < indentLevel } ?? end
+        let levels = TodoHierarchyBlockEngine.normalizedIndentLevels(unfiltered.map(\.indentLevel), baseIndentLevel: 0)
+        return (start..<end).first { levels[$0] < indentLevel } ?? end
     }
 
     init(

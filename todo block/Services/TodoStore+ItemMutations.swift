@@ -584,10 +584,11 @@ extension TodoStore {
             let preceding = destinationItems[..<itemIndex]
             let lastVisible = preceding.lastIndex { !hiddenIDs.contains($0.id) }
             let gap = preceding[(lastVisible.map { $0 + 1 } ?? 0)...]
-            if let target = gap.firstIndex(where: { $0.indentLevel <= item.indentLevel }) {
+            let levels = TodoHierarchyBlockEngine.normalizedIndentLevels(in: destinationItems)
+            if let target = gap.indices.first(where: { levels[$0] <= block.rootIndentLevel }) {
                 guard let lastVisible,
-                      let parent = preceding[...lastVisible].last(where: { $0.indentLevel <= item.indentLevel }),
-                      parent.indentLevel == item.indentLevel, !parent.isCompleted,
+                      let parent = (0...lastVisible).last(where: { levels[$0] <= block.rootIndentLevel }),
+                      levels[parent] == block.rootIndentLevel, !preceding[parent].isCompleted,
                       gap.allSatisfy(\.isCompleted)
                 else { return }
 

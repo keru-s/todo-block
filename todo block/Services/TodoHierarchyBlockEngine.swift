@@ -83,6 +83,24 @@ enum TodoHierarchyBlockEngine {
         }
     }
 
+    /// 只隐藏整棵都已完成的分支。有可见后代的祖先必须保留，即便存储的缩进有跳级。
+    static func hiddenCompletedIndices(
+        normalizedLevels: [Int],
+        isCompleted: (Int) -> Bool
+    ) -> IndexSet {
+        var hidden = IndexSet()
+        var nextVisibleLevel = -1
+        for index in normalizedLevels.indices.reversed() {
+            let level = normalizedLevels[index]
+            if isCompleted(index), nextVisibleLevel <= level {
+                hidden.insert(index)
+            } else {
+                nextVisibleLevel = level
+            }
+        }
+        return hidden
+    }
+
     static func movedSnapshots(
         _ snapshots: [TodoItemSnapshot],
         sourceItems: [TodoItem],

@@ -460,6 +460,35 @@ final class TodoListActionModuleEditorActionsTests: XCTestCase {
         XCTAssertFalse(store.canUndo)
     }
 
+    func testFilteredTabCannotMakeAHiddenSkippedLevelTheParent() throws {
+        let store = TodoStore.shared
+        let (rows, section) = tabList([(0, false), (0, false), (0, false)], focus: 2, title: "C")
+        let entry = makeModule(store: store).editorEntry
+        entry.indent(rows[1].id)
+        entry.indent(rows[1].id)
+        entry.toggleCompleted(rows[1].id)
+        XCTAssertEqual(rows.map(\.indentLevel), [0, 2, 0])
+        let filtered = TodoEditorSectionSnapshot(
+            section: DaySection(date: rows[0].dayDate), items: rows, selectionManager: selectionManager
+        ).hidingCompleted()
+        XCTAssertEqual(filtered.items.map(\.id), [rows[0].id, rows[2].id])
+        store.undoManager.clear()
+        let actions = entry.navigatingVisibleRows(in: [filtered])
+
+        actions.indent(rows[2].id)
+        actions.indent(rows[2].id)
+
+        let result = store.items(in: section.destination)
+        XCTAssertEqual(result.map(\.id), rows.map(\.id))
+        XCTAssertEqual(result.map(\.indentLevel), [0, 2, 1])
+        XCTAssertEqual(TodoHierarchyBlockEngine.normalizedIndentLevels(in: result), [0, 1, 1])
+        let hiddenBlock = try XCTUnwrap(TodoHierarchyBlockEngine.block(startingAt: 1, in: result))
+        XCTAssertEqual(hiddenBlock.itemIds, [rows[1].id])
+        XCTAssertTrue(store.undo())
+        XCTAssertEqual(rows.map(\.indentLevel), [0, 2, 0])
+        XCTAssertFalse(store.canUndo)
+    }
+
     func testConsecutiveFilteredTabsCanReachAVisibleParentPastAHiddenBranch() {
         let store = TodoStore.shared
         let (items, section) = tabList([(0, false), (1, false), (1, true), (0, false)], focus: 3)

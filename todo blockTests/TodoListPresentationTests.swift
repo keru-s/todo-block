@@ -29,6 +29,17 @@ final class TodoListPresentationTests: XCTestCase {
         XCTAssertEqual(filtered.id, section.id)
     }
 
+    func testFilterAndDropUseEffectiveHierarchyWithoutRewritingSkippedLevels() {
+        let section = snapshot([(0, false), (2, true), (2, false), (0, true)])
+        let filtered = section.hidingCompleted()
+        XCTAssertEqual(filtered.items.map(\.title), ["0", "1", "2"])
+        XCTAssertEqual(filtered.allItems.map(\.indentLevel), [0, 2, 2, 0])
+        XCTAssertEqual(filtered.hidingCompleted(), filtered)
+
+        let gap = snapshot([(0, false), (2, true), (0, false)]).hidingCompleted()
+        XCTAssertEqual(gap.insertionIndex(forVisibleIndex: 1, indentLevel: 2), 1)
+    }
+
     func testFilteredInsertionKeepsTheVisibleParentAcrossAHiddenBranch() {
         let section = snapshot([(0, false), (1, true), (0, true), (1, true), (0, false), (0, true)])
         let filtered = section.hidingCompleted()
