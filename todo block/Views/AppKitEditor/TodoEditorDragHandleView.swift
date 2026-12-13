@@ -35,18 +35,17 @@ final class TodoEditorDragHandleView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
 
-        if isHovering || isDragging {
-            NSColor.quaternaryLabelColor.setFill()
+        let isActive = isHovering || isDragging
+        if isActive {
+            TodoDesignTokens.accent.withAlphaComponent(0.12).setFill()
             NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 2), xRadius: 3, yRadius: 3).fill()
-
-            NSColor.secondaryLabelColor.setStroke()
-            let path = NSBezierPath()
-            for offset in [7.0, 10.0, 13.0] {
-                path.move(to: NSPoint(x: 5, y: offset))
-                path.line(to: NSPoint(x: bounds.width - 5, y: offset))
+        }
+        let color = isActive ? TodoDesignTokens.accent : TodoDesignTokens.outline.withAlphaComponent(0.65)
+        color.setFill()
+        for column in [7.0, 11.0] {
+            for offset in [-4.0, 0.0, 4.0] {
+                NSBezierPath(ovalIn: NSRect(x: column, y: bounds.midY + offset - 1, width: 2, height: 2)).fill()
             }
-            path.lineWidth = 1
-            path.stroke()
         }
     }
 

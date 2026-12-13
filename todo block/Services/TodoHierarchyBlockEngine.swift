@@ -43,18 +43,24 @@ enum TodoHierarchyBlockEngine {
         guard items.indices.contains(startIndex) else { return nil }
 
         let rootIndentLevel = indentLevels[startIndex]
-        var endIndex = startIndex + 1
-
-        while endIndex < items.count, indentLevels[endIndex] > rootIndentLevel {
-            endIndex += 1
-        }
-
-        let range = startIndex..<endIndex
+        let range = blockRange(startingAt: startIndex, indentLevels: indentLevels)
         return TodoHierarchyBlock(
             range: range,
             itemIds: range.map { items[$0].id },
             rootIndentLevel: rootIndentLevel
         )
+    }
+
+    static func blockRange(
+        startingAt startIndex: Int,
+        indentLevels: [Int]
+    ) -> Range<Int> {
+        let rootIndentLevel = indentLevels[startIndex]
+        var endIndex = startIndex + 1
+        while endIndex < indentLevels.count, indentLevels[endIndex] > rootIndentLevel {
+            endIndex += 1
+        }
+        return startIndex..<endIndex
     }
 
     static func normalizedIndentLevels(in items: [TodoItem]) -> [Int] {
@@ -83,21 +89,34 @@ enum TodoHierarchyBlockEngine {
         }
     }
 
+    /// 只隐藏整棵都已完成的分支。有可见后代的祖先必须保留，即便存储的缩进有跳级。
+    static func hiddenCompletedIndices(
+        normalizedLevels: [Int],
+        isCompleted: (Int) -> Bool
+    ) -> IndexSet {
+        var hidden = IndexSet()
+        var nextVisibleLevel = -1
+        for index in normalizedLevels.indices.reversed() {
+            let level = normalizedLevels[index]
+            if isCompleted(index), nextVisibleLevel <= level {
+                hidden.insert(index)
+            } else {
+                nextVisibleLevel = level
+            }
+        }
+        return hidden
+    }
+
     static func movedSnapshots(
         _ snapshots: [TodoItemSnapshot],
-        sourceItems: [TodoItem],
-        sourceIndices: [Int],
+        indentLevels: [Int],
         destination: TodoDropDestination,
-        afterItem: TodoItem?,
-        targetItems: [TodoItem],
-        indentDelta: Int
+        afterItem: TodoItemSnapshot?,
+        targetItems: [TodoItemSnapshot]
     ) -> [TodoItemSnapshot] {
-        guard snapshots.count == sourceIndices.count,
-              sourceIndices.allSatisfy({ sourceItems.indices.contains($0) })
-        else { return [] }
+        guard snapshots.count == indentLevels.count else { return [] }
 
         let normalizedDestination = destination.normalized
-        let normalizedIndentLevels = normalizedIndentLevels(in: sourceItems)
         let baseSortOrder: Double
         let stepSize: Double
 
@@ -120,18 +139,14 @@ enum TodoHierarchyBlockEngine {
             stepSize = 0.001
         }
 
-        return zip(snapshots, sourceIndices).enumerated().map { offset, pair in
-            let (snapshot, sourceIndex) = pair
+        return snapshots.enumerated().map { offset, snapshot in
             let movedDate: Date = if case .scheduled(let date) = normalizedDestination {
                 date
             } else {
                 snapshot.dayDate
             }
             return snapshot.replacing(
-                indentLevel: min(
-                    TodoItem.maxIndentLevel,
-                    max(0, normalizedIndentLevels[sourceIndex] + indentDelta)
-                ),
+                indentLevel: indentLevels[offset],
                 sortOrder: baseSortOrder + Double(offset) * stepSize,
                 containerKindRaw: normalizedDestination.containerKind.rawValue,
                 dayDate: movedDate
@@ -190,16 +205,22 @@ enum TodoHierarchyBlockEngine {
         rootedAt rootIds: Set<UUID>,
         in items: [TodoItem]
     ) -> [TodoHierarchyBlock] {
+        selectedBlocks(rootedAt: rootIds, rows: items.map { ($0.id, $0.indentLevel) }).blocks
+    }
+
+    static func selectedBlocks(
+        rootedAt rootIds: Set<UUID>,
+        rows: [(id: UUID, indentLevel: Int)]
+    ) -> (blocks: [TodoHierarchyBlock], levels: [Int]) {
+        let levels = normalizedIndentLevels(rows.map(\.indentLevel), baseIndentLevel: 0)
         var blocks: [TodoHierarchyBlock] = []
-        var coveredIds = Set<UUID>()
-
-        for (index, item) in items.enumerated()
-        where rootIds.contains(item.id) && coveredIds.contains(item.id) == false {
-            guard let block = block(startingAt: index, in: items) else { continue }
-            blocks.append(block)
-            coveredIds.formUnion(block.itemIds)
+        for (index, row) in rows.enumerated()
+        where index >= (blocks.last?.range.upperBound ?? 0) && rootIds.contains(row.id) {
+            let range = blockRange(startingAt: index, indentLevels: levels)
+            blocks.append(TodoHierarchyBlock(
+                range: range, itemIds: rows[range].map(\.id), rootIndentLevel: levels[index]
+            ))
         }
-
-        return blocks
+        return (blocks, levels)
     }
 }

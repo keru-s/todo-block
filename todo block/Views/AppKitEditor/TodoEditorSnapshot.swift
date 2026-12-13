@@ -13,7 +13,28 @@ struct TodoEditorSectionSnapshot: Equatable, Identifiable {
     let destination: TodoDropDestination
     let editableDate: Date?
     let allowsAdding: Bool
-    let items: [TodoEditorItemSnapshot]
+    private(set) var items: [TodoEditorItemSnapshot]
+    private var unfiltered: [TodoEditorItemSnapshot]?
+
+    /// 标题、进度、改期权限和拖放的插入位置始终以完整分组为准。
+    var allItems: [TodoEditorItemSnapshot] { unfiltered ?? items }
+
+    func hidingCompleted() -> Self {
+        guard unfiltered == nil, items.contains(where: \.isCompleted) else { return self }
+        let levels = TodoHierarchyBlockEngine.normalizedIndentLevels(items.map(\.indentLevel), baseIndentLevel: 0)
+        let hidden = TodoHierarchyBlockEngine.hiddenCompletedIndices(normalizedLevels: levels) { items[$0].isCompleted }
+        guard !hidden.isEmpty else { return self }
+        var result = self
+        result.unfiltered = items
+        result.items = items.indices.compactMap { hidden.contains($0) ? nil : items[$0] }
+        return result
+    }
+
+    func sourceIndex(forVisibleIndex index: Int) -> Int {
+        guard let unfiltered else { return index }
+        guard items.indices.contains(index) else { return unfiltered.count }
+        return unfiltered.firstIndex { $0.id == items[index].id } ?? unfiltered.count
+    }
 
     init(
         id: UUID,
@@ -41,6 +62,14 @@ struct TodoEditorSectionSnapshot: Equatable, Identifiable {
         editableDate = section.date
         allowsAdding = true
         self.items = items.map { TodoEditorItemSnapshot(item: $0, selectionManager: selectionManager) }
+    }
+}
+
+extension Collection where Element == TodoEditorSectionSnapshot {
+    var hiddenItemIDs: Set<UUID> {
+        let filtered = filter { $0.allItems.count != $0.items.count }
+        return Set(filtered.flatMap { $0.allItems.map(\.id) })
+            .subtracting(filtered.flatMap { $0.items.map(\.id) })
     }
 }
 

@@ -39,6 +39,16 @@ final class SelectionManager {
 
     // MARK: - 状态属性
 
+    /// 当前列表的导航范围。菜单栏始终显示全部，主窗口按偏好更新，不随撤销回滚。
+    var hidesCompletedItems = false
+
+    func visibleItems(in items: [TodoItem]) -> [TodoItem] {
+        guard hidesCompletedItems else { return items }
+        let levels = TodoHierarchyBlockEngine.normalizedIndentLevels(in: items)
+        let hidden = TodoHierarchyBlockEngine.hiddenCompletedIndices(normalizedLevels: levels) { items[$0].isCompleted }
+        return items.indices.compactMap { hidden.contains($0) ? nil : items[$0] }
+    }
+
     private(set) var focusedItemId: UUID?
     private(set) var selectedItemIds: Set<UUID> = []
 
@@ -393,9 +403,7 @@ final class SelectionManager {
                     .first?.id
             }
 
-        // 计算下一个焦点
-        // 我们只需要根据第一个被删除的项目来决定焦点去向即可
-        var nextFocusId: UUID? = nil
+        var nextFocusId: UUID?
 
         if let firstSelectedId,
             let firstItemToDelete = store.todoItemsCache[firstSelectedId]
@@ -403,23 +411,11 @@ final class SelectionManager {
             let allItems = allItemsLookup(firstItemToDelete)
 
             if let firstIndex = allItems.firstIndex(where: { $0.id == firstItemToDelete.id }) {
-                // 1. 尝试向上找最近未被删除的
-                for i in stride(from: firstIndex - 1, through: 0, by: -1) {
-                    if !deletedItemIds.contains(allItems[i].id) {
-                        nextFocusId = allItems[i].id
-                        break
-                    }
-                }
-
-                // 2. 如果上面没了，尝试向下找
-                if nextFocusId == nil {
-                    for i in (firstIndex + 1)..<allItems.count {
-                        if !deletedItemIds.contains(allItems[i].id) {
-                            nextFocusId = allItems[i].id
-                            break
-                        }
-                    }
-                }
+                // 删除仍覆盖整组。最后一个未完成子项消失后，它的已完成父项也可能被隐藏。
+                let survivors = allItems.filter { !deletedItemIds.contains($0.id) }
+                let visible = visibleItems(in: survivors)
+                let previousIds = Set(allItems[..<firstIndex].map(\.id))
+                nextFocusId = visible.last { previousIds.contains($0.id) }?.id ?? visible.first?.id
             }
         }
 

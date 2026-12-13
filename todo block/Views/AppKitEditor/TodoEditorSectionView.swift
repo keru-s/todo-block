@@ -9,7 +9,8 @@ import SwiftUI
 @MainActor
 final class TodoEditorSectionView: NSView {
     private let stackView = NSStackView()
-    private let titleButton = NSButton(title: "", target: nil, action: nil)
+    private let header = TodoEditorSectionHeader()
+    private var titleButton: NSButton { header.titleButton }
     private let emptyButton = NSButton(title: "添加待办", target: nil, action: nil)
 
     private var editorEntry: TodoEditorEntry
@@ -17,6 +18,11 @@ final class TodoEditorSectionView: NSView {
     private var rowViewsById: [UUID: TodoEditorRowView] = [:]
     private var rowWidthConstraintsById: [UUID: NSLayoutConstraint] = [:]
     private var popover: NSPopover?
+    var showsSeparator = false {
+        didSet {
+            if oldValue != showsSeparator { needsDisplay = true }
+        }
+    }
 
     /// 控制器直接为每个行视图接入原生识别回调；分区本身不再转发动作。
     var configureRow: ((TodoEditorRowView) -> Void)?
@@ -37,6 +43,13 @@ final class TodoEditorSectionView: NSView {
         editorEntry.clearSelection()
     }
 
+    override func draw(_ dirtyRect: NSRect) {
+        if showsSeparator {
+            TodoDesignTokens.rule.setFill()
+            NSRect(x: stackView.frame.minX, y: bounds.minY, width: stackView.frame.width, height: 1).fill()
+        }
+    }
+
     private func configureViewHierarchy() {
         translatesAutoresizingMaskIntoConstraints = false
 
@@ -46,29 +59,22 @@ final class TodoEditorSectionView: NSView {
         stackView.distribution = .fill
         stackView.spacing = 0
 
-        titleButton.isBordered = false
-        titleButton.alignment = .left
-        titleButton.font = .systemFont(ofSize: 20, weight: .bold)
-        titleButton.contentTintColor = .labelColor
         titleButton.target = self
         titleButton.action = #selector(showDatePicker)
 
         emptyButton.isBordered = false
-        emptyButton.image = NSImage(systemSymbolName: "plus.circle", accessibilityDescription: "添加待办")
+        emptyButton.image = NSImage(systemSymbolName: "plus", accessibilityDescription: nil)
         emptyButton.imagePosition = .imageLeading
-        emptyButton.contentTintColor = .controlAccentColor
+        emptyButton.contentTintColor = TodoDesignTokens.accent
         emptyButton.target = self
         emptyButton.action = #selector(addItem)
 
-        wantsLayer = true
-        layer?.backgroundColor = NSColor(TodoDesignTokens.bucketTint).cgColor
-        layer?.cornerRadius = TodoDesignTokens.bucketCornerRadius
-
         addSubview(stackView)
-        stackView.addArrangedSubview(titleButton)
-        stackView.setCustomSpacing(12, after: titleButton)
+        stackView.addArrangedSubview(header)
+        stackView.setCustomSpacing(12, after: header)
 
         NSLayoutConstraint.activate([
+            header.widthAnchor.constraint(equalTo: stackView.widthAnchor),
             stackView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
             stackView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
             stackView.topAnchor.constraint(equalTo: topAnchor, constant: 12),
@@ -83,15 +89,20 @@ final class TodoEditorSectionView: NSView {
         }
     }
 
-    func apply(snapshot: TodoEditorSectionSnapshot) {
+    func refreshDateHeading(referenceDay: Date) {
+        guard let snapshot, snapshot.editableDate != nil else { return }
+        header.apply(snapshot, referenceDay: referenceDay)
+    }
+
+    func apply(snapshot: TodoEditorSectionSnapshot, referenceDay: Date = .now) {
         self.snapshot = snapshot
 
-        titleButton.title = snapshot.title
         titleButton.isEnabled = snapshot.editableDate != nil
-            && editorEntry.access.isEditable && !snapshot.items.isEmpty
+            && editorEntry.access.isEditable && !snapshot.allItems.isEmpty
+        header.apply(snapshot, referenceDay: referenceDay)
         titleButton.toolTip = if !editorEntry.access.isEditable {
             "只读列表"
-        } else if snapshot.editableDate != nil && snapshot.items.isEmpty {
+        } else if snapshot.editableDate != nil && snapshot.allItems.isEmpty {
             "添加待办后即可更改日期"
         } else {
             nil
@@ -99,7 +110,7 @@ final class TodoEditorSectionView: NSView {
 
         if snapshot.items.isEmpty {
             removeRows(except: [])
-            if snapshot.allowsAdding {
+            if snapshot.allowsAdding && snapshot.allItems.isEmpty {
                 emptyButton.isEnabled = editorEntry.access.isEditable
                 emptyButton.toolTip = editorEntry.access.isEditable ? nil : "只读列表"
                 moveArrangedSubview(emptyButton, to: 1)
@@ -119,7 +130,10 @@ final class TodoEditorSectionView: NSView {
             let rowView = existingRowView
                 ?? TodoEditorRowView(snapshot: item, editorEntry: self.editorEntry)
             configureRow?(rowView)
-            rowView.apply(snapshot: item)
+            rowView.apply(
+                snapshot: item,
+                isUrgent: snapshot.destination == .longTerm(isUrgent: true)
+            )
             moveArrangedSubview(rowView, to: offset + 1)
             if rowWidthConstraintsById[item.id] == nil {
                 let constraint = rowView.widthAnchor.constraint(equalTo: stackView.widthAnchor)
@@ -192,7 +206,7 @@ final class TodoEditorSectionView: NSView {
     @objc private func showDatePicker() {
         guard editorEntry.access.isEditable,
               let snapshot,
-              !snapshot.items.isEmpty,
+              !snapshot.allItems.isEmpty,
               let editableDate = snapshot.editableDate
         else { return }
         guard editorEntry.claimCurrentList() else { return }

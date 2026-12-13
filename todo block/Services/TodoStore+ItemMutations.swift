@@ -537,52 +537,41 @@ extension TodoStore {
         )
     }
 
-    func indentItem(_ item: TodoItem, selectionManager: SelectionManager? = nil) {
-        changeIndent(of: item, requestedDelta: 1, selectionManager: selectionManager)
+    func indentItem(
+        _ item: TodoItem,
+        hidingCompleted: Bool = false,
+        selectionManager: SelectionManager? = nil
+    ) {
+        changeIndent(of: item, requestedDelta: 1, hidingCompleted: hidingCompleted, selectionManager: selectionManager)
     }
 
     func outdentItem(_ item: TodoItem, selectionManager: SelectionManager? = nil) {
-        changeIndent(of: item, requestedDelta: -1, selectionManager: selectionManager)
+        changeIndent(
+            of: item, requestedDelta: -1, hidingCompleted: selectionManager?.hidesCompletedItems ?? false,
+            selectionManager: selectionManager
+        )
     }
 
     private func changeIndent(
         of item: TodoItem,
         requestedDelta: Int,
+        hidingCompleted: Bool = false,
         selectionManager: SelectionManager?
     ) {
-        let destinationItems = items(in: destination(for: item))
-        guard
-            let itemIndex = destinationItems.firstIndex(where: { $0.id == item.id }),
-            let block = TodoHierarchyBlockEngine.block(startingAt: itemIndex, in: destinationItems)
-        else { return }
+        let snapshots = items(in: destination(for: item)).map(TodoItemSnapshot.init)
+        let transitions = TodoIndentRule.transitions(
+            in: snapshots, for: item.id, requestedDelta: requestedDelta, hidingCompleted: hidingCompleted
+        )
+        guard !transitions.isEmpty else { return }
 
-        let blockIndentLevels = block.range.map { destinationItems[$0].indentLevel }
-        let appliedDelta: Int
-        if requestedDelta > 0 {
-            appliedDelta = min(
-                requestedDelta,
-                TodoItem.maxIndentLevel - (blockIndentLevels.max() ?? 0)
-            )
-        } else {
-            appliedDelta = max(requestedDelta, -(blockIndentLevels.min() ?? 0))
-        }
-        guard appliedDelta != 0 else { return }
-
-        let blockItems = block.range.map { destinationItems[$0] }
-        let oldSnapshots = blockItems.map { TodoItemSnapshot(from: $0) }
-        let newSnapshots = oldSnapshots.enumerated().map { offset, snapshot in
-            snapshot.replacing(indentLevel: blockIndentLevels[offset] + appliedDelta)
-        }
         let selectionTransitions: [TodoSelectionTransition] = selectionManager.map { manager in
             let state = TodoSelectionState(selectionManager: manager)
             return [TodoSelectionTransition(selectionManager: manager, before: state, after: state)]
         } ?? []
         undoManager.perform(
             TodoOperationUnit(
-                actionName: appliedDelta > 0 ? "缩进" : "反缩进",
-                itemTransitions: zip(oldSnapshots, newSnapshots).map {
-                    TodoItemTransition(before: $0.0, after: $0.1)
-                },
+                actionName: requestedDelta > 0 ? "缩进" : "反缩进",
+                itemTransitions: transitions,
                 selectionTransitions: selectionTransitions
             ),
             store: self

@@ -13,39 +13,52 @@ struct ContentView: View {
         .shared
     }
 
-    @State private var selectedDestination: SidebarDestination = .month(
-        year: Calendar.current.component(.year, from: Date()),
-        month: Calendar.current.component(.month, from: Date())
-    )
-    @State private var lastMonthDestination: SidebarDestination = .month(
-        year: Calendar.current.component(.year, from: Date()),
-        month: Calendar.current.component(.month, from: Date())
-    )
+    @State private var day: MainWindowDay
+    @State private var selectedDestination: SidebarDestination
+    @State private var lastMonthDestination: SidebarDestination
 
     @State private var injectionHook = Date()
+    @AppStorage(TodoAppearance.preferenceKey) private var appearance = TodoAppearance.system
+
+    init(now: @escaping () -> Date = { .now }) {
+        let day = MainWindowDay(now: now)
+        _day = State(initialValue: day)
+        _selectedDestination = State(initialValue: day.month)
+        _lastMonthDestination = State(initialValue: day.month)
+    }
 
     var body: some View {
         NavigationSplitView {
             SidebarView(
                 selectedDestination: $selectedDestination
             )
-            .navigationSplitViewColumnWidth(min: 150, ideal: 180)
+            .navigationSplitViewColumnWidth(min: 150, ideal: 235)
         } detail: {
-            MainDetailHostView(
-                selectedDestination: selectedDestination,
-                fallbackMonthDestination: lastMonthDestination
-            )
+            VStack(spacing: 0) {
+                MainDetailHostView(
+                    selectedDestination: selectedDestination,
+                    fallbackMonthDestination: lastMonthDestination
+                )
+                .frame(minHeight: 0, maxHeight: .infinity)
+                if TodoStore.shared.hasUnsavedChanges {
+                    TodoUnsavedChangesNotice()
+                        .padding(.horizontal)
+                        .padding(.bottom)
+                }
+            }
+            .frame(minHeight: 0, maxHeight: .infinity)
+            .background(TodoDesignTokens.windowBackground.ignoresSafeArea())
         }
+        .environment(day)
+        .toolbar(removing: .title)
         .frame(minWidth: 600, minHeight: 400)
         .coordinateSpace(name: "main-window")
-        .overlay(alignment: .top) {
-            if TodoStore.shared.hasUnsavedChanges {
-                TodoUnsavedChangesNotice()
-                    .padding()
-            }
-        }
         .id(injectionHook)
+        .onChange(of: appearance, initial: true) { _, mode in
+            NSApp.appearance = mode.appearance
+        }
         .onAppear {
+            day.refresh()
             if let request = historyPresentation.revealRequest {
                 selectedDestination = request.destination
             }
@@ -72,12 +85,15 @@ private struct TodoUnsavedChangesNotice: View {
     var body: some View {
         Label {
             VStack(alignment: .leading) {
-                Text("待办尚未保存")
+                Text("待办尚未保存").font(.headline)
                 Text("应用会继续自动重试。退出前请保持应用打开，直到此提示消失。")
+                    .font(.callout)
             }
         } icon: {
             Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
         }
+        .fixedSize(horizontal: false, vertical: true)
         .padding()
         .foregroundStyle(.primary)
         .background(.regularMaterial, in: .rect(cornerRadius: 8))

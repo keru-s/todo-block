@@ -16,14 +16,12 @@ enum TodoEditorContinuousInteractionKind: Equatable {
     case itemDrag
 }
 
-/// 一次待办拖动过程中最后一个仍然可以提交的列表内落点。
-///
-/// 鼠标移动到列表之外时，界面可以暂时没有有效目标，但松开鼠标仍应使用
-/// 最后一份可靠落点，而不是把一次本来有效的移动变成随机结果。
-struct TodoEditorContinuousDropLocation: Equatable {
+/// 指针在可见列表中请求的落点。实际插入位置和层级由整组拖放规则计算。
+/// 拖出列表时保留最后一个可用请求，松手时用最新的列表重新核对。
+struct TodoEditorDropRequest: Equatable {
     let destination: TodoDropDestination
     let index: Int
-    let indentLevel: Int
+    let requestedIndentLevel: Int
 }
 
 /// 一次连续交互的不可变身份。
@@ -62,7 +60,7 @@ final class TodoEditorContinuousInteraction {
         var lastValidLocation: CGPoint?
         var targetItemId: UUID?
         var targetSidebarDestination: SidebarDestination?
-        var lastValidDrop: TodoEditorContinuousDropLocation?
+        var lastValidDrop: TodoEditorDropRequest?
 
         var kind: TodoEditorContinuousInteractionKind {
             token.kind
@@ -100,7 +98,7 @@ final class TodoEditorContinuousInteraction {
         activeState?.targetSidebarDestination
     }
 
-    var lastValidDrop: TodoEditorContinuousDropLocation? {
+    var lastValidDrop: TodoEditorDropRequest? {
         activeState?.lastValidDrop
     }
 
@@ -160,7 +158,7 @@ final class TodoEditorContinuousInteraction {
         itemId: UUID? = nil,
         location: CGPoint? = nil,
         targetItemId: UUID? = nil,
-        validDrop: TodoEditorContinuousDropLocation? = nil,
+        validDrop: TodoEditorDropRequest? = nil,
         sidebarDestination: SidebarDestination? = nil
     ) -> Bool {
         guard var state = activeState,

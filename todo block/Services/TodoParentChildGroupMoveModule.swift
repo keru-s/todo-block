@@ -116,11 +116,6 @@ final class TodoParentChildGroupMoveModule {
         }
     }
 
-    private enum SelectedPlacementPlan {
-        case notEligible
-        case eligible(PlacementPlan?)
-    }
-
     private func executeStepMove(
         itemId: UUID,
         direction: TodoParentChildGroupMoveDirection
@@ -204,31 +199,67 @@ final class TodoParentChildGroupMoveModule {
         return didMove ? .performed : .noChange
     }
 
+    private struct PlacementContext {
+        let source: [TodoItemSnapshot]
+        let destination: [TodoItemSnapshot]
+        let layout: TodoGroupDropLayout
+    }
+
+    private func placementContext(
+        draggedItemId: UUID,
+        destination: TodoDropDestination
+    ) -> PlacementContext? {
+        guard let item = store.todoItemsCache[draggedItemId] else { return nil }
+        let origin = store.destination(for: item).normalized
+        let source = store.items(in: origin).map(TodoItemSnapshot.init)
+        let target = origin == destination.normalized
+            ? source : store.items(in: destination.normalized).map(TodoItemSnapshot.init)
+        guard let layout = TodoGroupDropLayout(
+            draggedItemId: draggedItemId,
+            selectedItemIds: selectionManager.selectedItemIds,
+            source: source,
+            destination: target,
+            hidingCompleted: selectionManager.hidesCompletedItems
+        ) else { return nil }
+        return PlacementContext(source: source, destination: target, layout: layout)
+    }
+
+    func dropLayout(draggedItemId: UUID, destination: TodoDropDestination) -> TodoGroupDropLayout? {
+        placementContext(draggedItemId: draggedItemId, destination: destination)?.layout
+    }
+
     private func plannedPlacement(
         for intent: TodoParentChildGroupMoveIntent
     ) -> PlacementPlan? {
         guard let request = placementRequest(for: intent),
-              let draggedItem = store.todoItemsCache[request.draggedItemId]
-        else {
-            return nil
-        }
+              let context = placementContext(draggedItemId: request.draggedItemId, destination: request.destination),
+              let position = context.layout.position(before: request.insertionIndex, indentLevel: request.indentLevel)
+        else { return nil }
 
-        switch plannedSelectedPlacement(
-            draggedItem: draggedItem,
+        let target = context.layout.remainingIndices.map { context.destination[$0] }
+        let snapshots = context.layout.sourceIndices.map { context.source[$0] }
+        let moved = TodoHierarchyBlockEngine.movedSnapshots(
+            snapshots,
+            indentLevels: position.indentLevels,
             destination: request.destination,
-            insertionIndex: request.insertionIndex,
-            indentLevel: request.indentLevel
-        ) {
-        case .eligible(let plan):
-            return plan
-        case .notEligible:
-            return plannedSinglePlacement(
-                draggedItem: draggedItem,
-                destination: request.destination,
-                insertionIndex: request.insertionIndex,
-                indentLevel: request.indentLevel
-            )
+            afterItem: position.index > 0 ? target[position.index - 1] : nil,
+            targetItems: target
+        )
+        guard snapshots.count == moved.count, let first = moved.first else { return nil }
+        var transitions = zip(snapshots, moved).compactMap { before, after -> TodoItemTransition? in
+            guard !before.matchesUserState(of: after) else { return nil }
+            return TodoItemTransition(before: before, after: after)
         }
+        guard !transitions.isEmpty else { return nil }
+
+        if let level = position.followingIndent, let last = moved.last,
+           let adjusted = adjustedNeighbor(target[position.index], at: level, after: last) {
+            transitions.append(TodoItemTransition(before: target[position.index], after: adjusted))
+        }
+        let selectionAfter = context.layout.usesSelection
+            ? TodoSelectionState(selectionManager: selectionManager)
+            : TodoSelectionState(focusing: request.draggedItemId, cursorPosition: selectionManager.cursorPosition)
+        return PlacementPlan(itemTransitions: transitions, selectionAfter: selectionAfter, attention: .item(first.id))
     }
 
     private func placementRequest(
@@ -265,202 +296,6 @@ final class TodoParentChildGroupMoveModule {
         case .step, .moveSelectedGroups:
             return nil
         }
-    }
-
-    private func plannedSelectedPlacement(
-        draggedItem: TodoItem,
-        destination: TodoDropDestination,
-        insertionIndex: Int,
-        indentLevel: Int
-    ) -> SelectedPlacementPlan {
-        let sourceDestination = store.destination(for: draggedItem).normalized
-        let sourceItems = store.items(in: sourceDestination)
-        let selectedItemIds = selectionManager.selectedItemIds
-        let sourceItemIds = Set(sourceItems.map(\.id))
-        guard selectedItemIds.count > 1,
-              selectedItemIds.isSubset(of: sourceItemIds),
-              selectedItemIds.contains(draggedItem.id)
-        else {
-            return .notEligible
-        }
-
-        let rootIds = TodoHierarchyBlockEngine.blockRootIds(
-            selectedFrom: selectedItemIds,
-            in: sourceItems
-        )
-        let movingItemIds = Set(
-            TodoHierarchyBlockEngine.itemIdsCoveredByBlocks(
-                rootedAt: Set(rootIds),
-                in: sourceItems
-            )
-        )
-        let movingItems = sourceItems.filter { movingItemIds.contains($0.id) }
-        guard movingItems.count > 1 else {
-            return .notEligible
-        }
-
-        let normalizedDestination = destination.normalized
-        let destinationItems = store.items(in: normalizedDestination)
-        let normalizedInsertionIndex = min(max(insertionIndex, 0), destinationItems.count)
-        if sourceDestination == normalizedDestination {
-            let dropsInsideMovingGroup = rootIds.contains { rootId in
-                guard let rootIndex = sourceItems.firstIndex(where: { $0.id == rootId }),
-                      let block = TodoHierarchyBlockEngine.block(
-                          startingAt: rootIndex,
-                          in: sourceItems
-                      )
-                else {
-                    return false
-                }
-                return normalizedInsertionIndex > block.range.lowerBound
-                    && normalizedInsertionIndex < block.range.upperBound
-            }
-            if dropsInsideMovingGroup {
-                return .eligible(nil)
-            }
-        }
-
-        guard let draggedIndex = sourceItems.firstIndex(where: { $0.id == draggedItem.id }) else {
-            return .eligible(nil)
-        }
-        let snapshots = movingItems.map(TodoItemSnapshot.init)
-        guard let movedSnapshots = plannedMovedSnapshots(
-            snapshots: snapshots,
-            sourceItems: sourceItems,
-            movingItemIds: movingItemIds,
-            destination: normalizedDestination,
-            insertionIndex: normalizedInsertionIndex,
-            indentLevel: indentLevel,
-            draggedIndex: draggedIndex,
-            sourceIndices: movingItems.compactMap { movingItem in
-                sourceItems.firstIndex { $0.id == movingItem.id }
-            }
-        ) else {
-            return .eligible(nil)
-        }
-        return .eligible(
-            placementPlan(
-                before: snapshots,
-                after: movedSnapshots,
-                selectionAfter: TodoSelectionState(selectionManager: selectionManager)
-            )
-        )
-    }
-
-    private func plannedSinglePlacement(
-        draggedItem: TodoItem,
-        destination: TodoDropDestination,
-        insertionIndex: Int,
-        indentLevel: Int
-    ) -> PlacementPlan? {
-        let sourceDestination = store.destination(for: draggedItem).normalized
-        let sourceItems = store.items(in: sourceDestination)
-        guard let draggedIndex = sourceItems.firstIndex(where: { $0.id == draggedItem.id }),
-              let movingBlock = TodoHierarchyBlockEngine.block(
-                  startingAt: draggedIndex,
-                  in: sourceItems
-              )
-        else {
-            return nil
-        }
-
-        let normalizedDestination = destination.normalized
-        let destinationItems = store.items(in: normalizedDestination)
-        let normalizedInsertionIndex = min(max(insertionIndex, 0), destinationItems.count)
-        let movingItemIds = Set(movingBlock.itemIds)
-        if sourceDestination == normalizedDestination,
-           normalizedInsertionIndex > movingBlock.range.lowerBound,
-           normalizedInsertionIndex <= movingBlock.range.upperBound
-        {
-            return nil
-        }
-
-        let snapshots = movingBlock.range.map { TodoItemSnapshot(from: sourceItems[$0]) }
-        guard let movedSnapshots = plannedMovedSnapshots(
-            snapshots: snapshots,
-            sourceItems: sourceItems,
-            movingItemIds: movingItemIds,
-            destination: normalizedDestination,
-            insertionIndex: normalizedInsertionIndex,
-            indentLevel: indentLevel,
-            draggedIndex: draggedIndex,
-            sourceIndices: Array(movingBlock.range)
-        ) else {
-            return nil
-        }
-        return placementPlan(
-            before: snapshots,
-            after: movedSnapshots,
-            selectionAfter: TodoSelectionState(
-                focusing: draggedItem.id,
-                cursorPosition: selectionManager.cursorPosition
-            )
-        )
-    }
-
-    private func placementPlan(
-        before snapshots: [TodoItemSnapshot],
-        after movedSnapshots: [TodoItemSnapshot],
-        selectionAfter: TodoSelectionState
-    ) -> PlacementPlan? {
-        guard snapshots.count == movedSnapshots.count else { return nil }
-        let itemTransitions: [TodoItemTransition] = zip(snapshots, movedSnapshots).compactMap { pair -> TodoItemTransition? in
-            let (before, after) = pair
-            guard before.matchesUserState(of: after) == false else { return nil }
-            return TodoItemTransition(before: before, after: after)
-        }
-        guard itemTransitions.isEmpty == false,
-              let firstMovedSnapshot = movedSnapshots.first
-        else { return nil }
-        return PlacementPlan(
-            itemTransitions: itemTransitions,
-            selectionAfter: selectionAfter,
-            attention: .item(firstMovedSnapshot.id)
-        )
-    }
-
-    private func plannedMovedSnapshots(
-        snapshots: [TodoItemSnapshot],
-        sourceItems: [TodoItem],
-        movingItemIds: Set<UUID>,
-        destination: TodoDropDestination,
-        insertionIndex: Int,
-        indentLevel: Int,
-        draggedIndex: Int,
-        sourceIndices: [Int]
-    ) -> [TodoItemSnapshot]? {
-        guard snapshots.count == sourceIndices.count else { return nil }
-
-        let destinationItems = store.items(in: destination)
-        let targetItems = destinationItems.filter { movingItemIds.contains($0.id) == false }
-        let removedBeforeInsertion = destinationItems.prefix(insertionIndex).reduce(into: 0) {
-            count, item in
-            if movingItemIds.contains(item.id) {
-                count += 1
-            }
-        }
-        let adjustedInsertionIndex = min(
-            max(0, insertionIndex - removedBeforeInsertion),
-            targetItems.count
-        )
-        let afterItem = adjustedInsertionIndex > 0 ? targetItems[adjustedInsertionIndex - 1] : nil
-        let requestedIndent = min(max(indentLevel, 0), TodoItem.maxIndentLevel)
-        let clampedIndent = min(
-            requestedIndent,
-            afterItem.map { min(TodoItem.maxIndentLevel, $0.indentLevel + 1) } ?? 0
-        )
-        let normalizedIndentLevels = TodoHierarchyBlockEngine.normalizedIndentLevels(in: sourceItems)
-        guard normalizedIndentLevels.indices.contains(draggedIndex) else { return nil }
-
-        return TodoHierarchyBlockEngine.movedSnapshots(
-            snapshots,
-            sourceItems: sourceItems,
-            sourceIndices: sourceIndices,
-            destination: destination,
-            afterItem: afterItem,
-            targetItems: targetItems,
-            indentDelta: clampedIndent - normalizedIndentLevels[draggedIndex]
-        )
     }
 
     private func plannedSelectedGroupTransitions(
@@ -517,18 +352,37 @@ final class TodoParentChildGroupMoveModule {
         items: [TodoItem]
     ) -> [TodoItemTransition]? {
         let beforeSnapshots = items.map(TodoItemSnapshot.init)
-        var workingSnapshots = beforeSnapshots
         let moveOrder = direction == .up ? rootIds : Array(rootIds.reversed())
-
-        for rootId in moveOrder {
-            guard let moved = plannedMove(
-                itemId: rootId,
-                direction: direction,
-                snapshots: workingSnapshots
-            ) else {
-                return nil
+        let roots = Set(rootIds)
+        func plan(fixedHiddenIds: Set<UUID>? = nil) -> [TodoItemSnapshot]? {
+            var working = beforeSnapshots
+            for rootId in moveOrder {
+                guard let moved = plannedMove(
+                    itemId: rootId, direction: direction, snapshots: working, fixedHiddenIds: fixedHiddenIds
+                ) else { return nil }
+                working = moved
             }
-            workingSnapshots = moved
+            return working
+        }
+
+        guard var workingSnapshots = plan() else { return nil }
+        if rootIds.count > 1 {
+            func preservesOrder(_ rows: [TodoItemSnapshot]) -> Bool {
+                rows.lazy.filter { roots.contains($0.id) }.map(\.id).elementsEqual(rootIds)
+            }
+            // 逐组移动可能让已完成的父项中途消失，后一组就会越过前一组。
+            // 仅在错序时用命令开始时的可见范围重算，仍会错序则整次保持原位。
+            if !preservesOrder(workingSnapshots) {
+                guard selectionManager.hidesCompletedItems else { return nil }
+                let levels = TodoHierarchyBlockEngine.normalizedIndentLevels(in: items)
+                let hidden = TodoHierarchyBlockEngine.hiddenCompletedIndices(normalizedLevels: levels) {
+                    beforeSnapshots[$0].isCompleted
+                }
+                let hiddenIds = Set(hidden.map { beforeSnapshots[$0].id })
+                guard let stable = plan(fixedHiddenIds: hiddenIds), preservesOrder(stable) else { return nil }
+                workingSnapshots = stable
+            }
+            separateSelectedGroups(roots, in: &workingSnapshots)
         }
 
         let afterById = Dictionary(uniqueKeysWithValues: workingSnapshots.map { ($0.id, $0) })
@@ -540,10 +394,31 @@ final class TodoParentChildGroupMoveModule {
         }
     }
 
+    // 多选时按原有顺序逐组移动。越过同一个父项后，后移的组可能进入先移的组。
+    // 只调整包含多个原始组根的分支，让各组的后代随各自的根一起平移。
+    private func separateSelectedGroups(_ roots: Set<UUID>, in snapshots: inout [TodoItemSnapshot]) {
+        let levels = TodoHierarchyBlockEngine.normalizedIndentLevels(snapshots.map(\.indentLevel), baseIndentLevel: 0)
+        var end = 0
+        for start in snapshots.indices where start >= end && roots.contains(snapshots[start].id) {
+            let range = TodoHierarchyBlockEngine.blockRange(startingAt: start, indentLevels: levels)
+            end = range.upperBound
+            guard range.dropFirst().contains(where: { roots.contains(snapshots[$0].id) }) else { continue }
+
+            var reduction = 0
+            for index in range {
+                if roots.contains(snapshots[index].id) {
+                    reduction = levels[index] - levels[start]
+                }
+                snapshots[index] = snapshots[index].replacing(indentLevel: levels[index] - reduction)
+            }
+        }
+    }
+
     private func plannedMove(
         itemId: UUID,
         direction: TodoParentChildGroupMoveDirection,
-        snapshots: [TodoItemSnapshot]
+        snapshots: [TodoItemSnapshot],
+        fixedHiddenIds: Set<UUID>?
     ) -> [TodoItemSnapshot]? {
         guard let currentIndex = snapshots.firstIndex(where: { $0.id == itemId }) else {
             return nil
@@ -552,34 +427,27 @@ final class TodoParentChildGroupMoveModule {
             snapshots.map(\.indentLevel),
             baseIndentLevel: 0
         )
-        let movingRange = blockRange(startingAt: currentIndex, indentLevels: indentLevels)
-        let rootIndentLevel = indentLevels[currentIndex]
-        let targetInsertIndex: Int
-
-        switch direction {
-        case .up:
-            guard movingRange.lowerBound > 0 else { return nil }
-            var precedingStart = movingRange.lowerBound - 1
-            while precedingStart > 0, indentLevels[precedingStart] > rootIndentLevel {
-                precedingStart -= 1
+        // 菜单与快捷键共用此计划。只从可见分支选目标，移动范围仍包含完整子树。
+        let hidden: IndexSet
+        if let fixedHiddenIds {
+            hidden = IndexSet(snapshots.indices.filter { fixedHiddenIds.contains(snapshots[$0].id) })
+        } else if selectionManager.hidesCompletedItems {
+            hidden = TodoHierarchyBlockEngine.hiddenCompletedIndices(normalizedLevels: indentLevels) {
+                snapshots[$0].isCompleted
             }
-            targetInsertIndex = precedingStart
-        case .down:
-            let nextBlockStart = movingRange.upperBound
-            guard snapshots.indices.contains(nextBlockStart) else { return nil }
-            if rootIndentLevel > indentLevels[nextBlockStart] {
-                targetInsertIndex = nextBlockStart + 1
-            } else {
-                targetInsertIndex = blockRange(
-                    startingAt: nextBlockStart,
-                    indentLevels: indentLevels
-                ).upperBound
-            }
+        } else {
+            hidden = IndexSet()
         }
+        guard !hidden.contains(currentIndex) else { return nil }
+        let movingRange = TodoHierarchyBlockEngine.blockRange(startingAt: currentIndex, indentLevels: indentLevels)
+        let rootIndentLevel = indentLevels[currentIndex]
+        guard let targetInsertIndex = stepInsertionIndex(
+            direction: direction, movingRange: movingRange, indentLevels: indentLevels, hidden: hidden
+        ) else { return nil }
 
         let movingSnapshots = movingRange.map { snapshots[$0] }
         let movingIds = Set(movingSnapshots.map(\.id))
-        let remainingSnapshots = snapshots.filter { movingIds.contains($0.id) == false }
+        var remainingSnapshots = snapshots.filter { movingIds.contains($0.id) == false }
         let removedBeforeInsert = snapshots.prefix(targetInsertIndex).reduce(into: 0) {
             count, snapshot in
             if movingIds.contains(snapshot.id) {
@@ -614,25 +482,60 @@ final class TodoParentChildGroupMoveModule {
             stepSize = 0.001
         }
 
+        // 同级或回到上一级意味着组内有分支。落点过浅时，逐行限制深度会把同级项变成父子。
+        // 有分支或带隐藏项时按根节点的落差平移整组，其他移动保留原显示缩进。
+        let maximumRootLevel = targetInsertIndex == 0 ? 0 : indentLevels[targetInsertIndex - 1] + 1
+        let hasSiblings = movingRange.dropFirst().contains { indentLevels[$0] <= indentLevels[$0 - 1] }
+        let alignGroup = hasSiblings || hidden.intersects(integersIn: movingRange)
+        let reduction = alignGroup ? max(0, rootIndentLevel - maximumRootLevel) : 0
         let movedSnapshots = movingSnapshots.enumerated().map { offset, snapshot in
             snapshot.replacing(
-                indentLevel: indentLevels[movingRange.lowerBound + offset],
+                indentLevel: indentLevels[movingRange.lowerBound + offset] - reduction,
                 sortOrder: baseSortOrder + Double(offset) * stepSize
             )
+        }
+        if snapshots.indices.contains(targetInsertIndex), let last = movedSnapshots.last,
+           let adjusted = adjustedNeighbor(snapshots[targetInsertIndex], at: indentLevels[targetInsertIndex], after: last) {
+            remainingSnapshots[adjustedInsertIndex] = adjusted
         }
         return (remainingSnapshots + movedSnapshots).sorted { $0.sortOrder < $1.sortOrder }
     }
 
-    private func blockRange(
-        startingAt startIndex: Int,
-        indentLevels: [Int]
-    ) -> Range<Int> {
-        let rootIndentLevel = indentLevels[startIndex]
-        var endIndex = startIndex + 1
-        while endIndex < indentLevels.count, indentLevels[endIndex] > rootIndentLevel {
-            endIndex += 1
-        }
-        return startIndex..<endIndex
+    // 新前驱可能让紧随其后的跳级行多缩进一级。上下移动和拖放都只修正会换父项的邻行。
+    private func adjustedNeighbor(
+        _ next: TodoItemSnapshot,
+        at level: Int,
+        after last: TodoItemSnapshot
+    ) -> TodoItemSnapshot? {
+        guard next.indentLevel > level, last.indentLevel >= level else { return nil }
+        return next.replacing(indentLevel: level)
     }
 
+    private func stepInsertionIndex(
+        direction: TodoParentChildGroupMoveDirection,
+        movingRange: Range<Int>,
+        indentLevels: [Int],
+        hidden: IndexSet
+    ) -> Int? {
+        let currentIndex = movingRange.lowerBound
+        let rootIndentLevel = indentLevels[currentIndex]
+        switch direction {
+        case .up:
+            guard let previous = (0..<currentIndex).last(where: {
+                !hidden.contains($0) && indentLevels[$0] <= rootIndentLevel
+            }) else { return nil }
+            // 子项移到可见分支之前时，不能落到该分支上方被隐藏的父项下面。
+            var start = previous
+            while start > 0, hidden.contains(start - 1) { start -= 1 }
+            return (start..<previous).first { indentLevels[$0] < rootIndentLevel } ?? previous
+        case .down:
+            guard let nextBlockStart = (movingRange.upperBound..<indentLevels.count).first(where: {
+                !hidden.contains($0)
+            }) else { return nil }
+            if rootIndentLevel > indentLevels[nextBlockStart] {
+                return nextBlockStart + 1
+            }
+            return TodoHierarchyBlockEngine.blockRange(startingAt: nextBlockStart, indentLevels: indentLevels).upperBound
+        }
+    }
 }

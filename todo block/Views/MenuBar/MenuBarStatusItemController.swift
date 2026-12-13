@@ -48,8 +48,7 @@ final class MenuBarStatusItemController: NSObject {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         guard let button = item.button else { return }
 
-        button.image = NSImage(systemSymbolName: "checklist", accessibilityDescription: "待办")
-        button.image?.isTemplate = true
+        button.image = Self.statusIcon()
         button.toolTip = "待办"
         button.target = self
         button.action = #selector(handleStatusItemClick(_:))
@@ -58,6 +57,35 @@ final class MenuBarStatusItemController: NSObject {
         statusItem = item
         installPopoverContent(modelContainer: modelContainer)
         isInstalled = true
+    }
+
+    private static func statusIcon() -> NSImage {
+        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            context.saveGState()
+            defer { context.restoreGState() }
+            context.setFillColor(NSColor.black.cgColor)
+            let origins = [
+                CGPoint(x: 1, y: 1), CGPoint(x: 4.5, y: 4.5),
+                CGPoint(x: 1, y: 11), CGPoint(x: 8, y: 8)
+            ]
+            for origin in origins {
+                let block = CGRect(origin: origin, size: CGSize(width: 9, height: 6))
+                context.setBlendMode(.clear)
+                context.addPath(CGPath(
+                    roundedRect: block.insetBy(dx: -1, dy: -1),
+                    cornerWidth: 3, cornerHeight: 3, transform: nil
+                ))
+                context.fillPath()
+                context.setBlendMode(.normal)
+                context.addPath(CGPath(roundedRect: block, cornerWidth: 2, cornerHeight: 2, transform: nil))
+                context.fillPath()
+            }
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = "待办"
+        return image
     }
 
     private func configurePopover() {

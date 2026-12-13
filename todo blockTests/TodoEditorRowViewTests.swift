@@ -334,6 +334,133 @@ final class TodoEditorRowViewTests: XCTestCase {
         XCTAssertEqual(movedByB, [])
     }
 
+    func testDragDistinguishesAnInvalidSlotFromLeavingTheEditorAndForwardsPointerDepth() throws {
+        let a = TodoItem(title: "A")
+        let h = TodoItem(title: "H", isCompleted: true, indentLevel: 1)
+        let b = TodoItem(title: "B")
+        let items = [a, h, b]
+        let section = TodoEditorSectionSnapshot(
+            section: DaySection(), items: items, selectionManager: SelectionManager()
+        ).hidingCompleted()
+        let snapshots = items.map(TodoItemSnapshot.init)
+        let layout = try XCTUnwrap(TodoGroupDropLayout(
+            draggedItemId: b.id, selectedItemIds: [], source: snapshots, destination: snapshots, hidingCompleted: true
+        ))
+        var submissions: [TodoGroupDropLayout.Position] = []
+        let entry = makeEntry(
+            dropLayout: { _, _ in layout },
+            moveDraggedItem: { itemId, _, index, level in
+                XCTAssertEqual(itemId, b.id)
+                if let position = layout.position(before: index, indentLevel: level) { submissions.append(position) }
+            }
+        )
+        let controller = TodoEditorViewController()
+        controller.update(sections: [section], emptyTitle: "", editorEntry: entry)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 480, height: 360), styleMask: [], backing: .buffered, defer: false
+        )
+        window.contentView = controller.view
+        controller.view.layoutSubtreeIfNeeded()
+        let group = try XCTUnwrap(firstSubview(of: TodoEditorSectionView.self, in: controller.view))
+        let stack = try XCTUnwrap(firstSubview(of: NSStackView.self, in: group))
+        let rows = stack.arrangedSubviews.compactMap { $0 as? TodoEditorRowView }
+        guard rows.count == 2 else { return XCTFail("应仅显示 A 和 B") }
+        let handle = try XCTUnwrap(firstSubview(of: TodoEditorDragHandleView.self, in: rows[1]))
+        let indicator = try XCTUnwrap(firstSubview(of: TodoEditorDropIndicatorView.self, in: controller.view))
+        let first = rows[0].convert(rows[0].bounds, to: nil)
+        let last = rows[1].convert(rows[1].bounds, to: nil)
+        let grab = handle.convert(NSPoint(x: handle.bounds.midX, y: handle.bounds.midY), to: nil)
+        let aboveA = NSPoint(x: first.minX + 20, y: first.maxY - 4)
+        let belowB = NSPoint(x: last.minX + 20, y: last.minY + 4)
+        let outside = NSPoint(x: -50, y: aboveA.y)
+
+        // 直接离开编辑区时仍回退到最后一个有效落点。
+        handle.mouseDown(with: try mouseEvent(type: .leftMouseDown, location: grab))
+        handle.mouseDragged(with: try mouseEvent(type: .leftMouseDragged, location: aboveA))
+        XCTAssertFalse(indicator.isHidden)
+        handle.mouseUp(with: try mouseEvent(type: .leftMouseUp, location: outside))
+        XCTAssertEqual(submissions.map(\.index), [0])
+
+        // 经过组内明确拒绝的落点后，再离开编辑区不能重放旧位置。
+        submissions.removeAll()
+        handle.mouseDown(with: try mouseEvent(type: .leftMouseDown, location: grab))
+        handle.mouseDragged(with: try mouseEvent(type: .leftMouseDragged, location: aboveA))
+        handle.mouseDragged(with: try mouseEvent(type: .leftMouseDragged, location: belowB))
+        XCTAssertTrue(indicator.isHidden)
+        handle.mouseUp(with: try mouseEvent(type: .leftMouseUp, location: outside))
+        XCTAssertTrue(submissions.isEmpty)
+
+        // A 后有一个隐藏子项。向右请求两级时，预览和提交都只缩进一级，不越过 H。
+        submissions.removeAll()
+        let deep = NSPoint(x: first.minX + 21 + 2 * TodoDesignTokens.indentWidth, y: last.maxY - 4)
+        handle.mouseDown(with: try mouseEvent(type: .leftMouseDown, location: grab))
+        handle.mouseDragged(with: try mouseEvent(type: .leftMouseDragged, location: deep))
+        XCTAssertFalse(indicator.isHidden)
+        XCTAssertEqual(indicator.convert(indicator.bounds, to: nil).minX,
+                       first.minX + 20 + TodoDesignTokens.indentWidth, accuracy: 1)
+        handle.mouseUp(with: try mouseEvent(type: .leftMouseUp, location: deep))
+        XCTAssertEqual(submissions.map(\.index), [2])
+        XCTAssertEqual(submissions.first?.indentLevels, [1])
+    }
+
+    func testHiddenChildFeedbackOnlyOnReleaseWithoutMovingOrReplayingTheLastDrop() throws {
+        let items = [0, 1, 1, 0, 1, 2, 0].enumerated().map { index, level in
+            TodoItem(title: "\(index)", isCompleted: index == 2, indentLevel: level)
+        }
+        let section = TodoEditorSectionSnapshot(
+            section: DaySection(), items: items, selectionManager: SelectionManager()
+        ).hidingCompleted()
+        let snapshots = items.map(TodoItemSnapshot.init)
+        let layout = try XCTUnwrap(TodoGroupDropLayout(
+            draggedItemId: items[5].id, selectedItemIds: [items[5].id, items[6].id],
+            source: snapshots, destination: snapshots, hidingCompleted: true
+        ))
+        var rejections: [TodoListActionRejection] = []
+        var moves = 0
+        let entry = makeEntry(
+            dropLayout: { _, _ in layout },
+            reportDropRejection: { rejections.append($0) },
+            moveDraggedItem: { _, _, _, _ in moves += 1 }
+        )
+        let controller = TodoEditorViewController()
+        controller.update(sections: [section], emptyTitle: "", editorEntry: entry)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 480, height: 460), styleMask: [], backing: .buffered, defer: false
+        )
+        window.contentView = controller.view
+        controller.view.layoutSubtreeIfNeeded()
+        let group = try XCTUnwrap(firstSubview(of: TodoEditorSectionView.self, in: controller.view))
+        let stack = try XCTUnwrap(firstSubview(of: NSStackView.self, in: group))
+        let rows = stack.arrangedSubviews.compactMap { $0 as? TodoEditorRowView }
+        guard rows.count == 6 else { return XCTFail("已完成的第 3 行应隐藏") }
+        let handle = try XCTUnwrap(firstSubview(of: TodoEditorDragHandleView.self, in: rows[4]))
+        let grab = handle.convert(NSPoint(x: handle.bounds.midX, y: handle.bounds.midY), to: nil)
+        let row = rows[2].convert(rows[2].bounds, to: nil)
+        let blocked = NSPoint(x: row.minX + 21 + 2 * TodoDesignTokens.indentWidth, y: row.maxY - 4)
+        let allowed = NSPoint(x: blocked.x - TodoDesignTokens.indentWidth, y: blocked.y)
+
+        // 经过有效位置后，隐藏分支会挡住两组待办。拖出编辑区时不应重放或提示。
+        handle.mouseDown(with: try mouseEvent(type: .leftMouseDown, location: grab))
+        handle.mouseDragged(with: try mouseEvent(type: .leftMouseDragged, location: allowed))
+        handle.mouseDragged(with: try mouseEvent(type: .leftMouseDragged, location: blocked))
+        handle.mouseUp(with: try mouseEvent(type: .leftMouseUp, location: NSPoint(x: -50, y: row.midY)))
+        XCTAssertTrue(rejections.isEmpty)
+        XCTAssertEqual(moves, 0)
+
+        handle.mouseDown(with: try mouseEvent(type: .leftMouseDown, location: grab))
+        handle.mouseDragged(with: try mouseEvent(type: .leftMouseDragged, location: blocked))
+        XCTAssertTrue(rejections.isEmpty)
+        handle.mouseUp(with: try mouseEvent(type: .leftMouseUp, location: blocked))
+        XCTAssertEqual(rejections, [.hiddenChildBlocksDrop])
+        XCTAssertEqual(moves, 0)
+
+        handle.mouseDown(with: try mouseEvent(type: .leftMouseDown, location: grab))
+        handle.mouseDragged(with: try mouseEvent(type: .leftMouseDragged, location: blocked))
+        handle.mouseUp(with: try mouseEvent(type: .leftMouseUp, location: allowed))
+        XCTAssertEqual(rejections, [.hiddenChildBlocksDrop])
+        XCTAssertEqual(moves, 1)
+    }
+
     func testControllerAccessChangeInterruptsItemDragAndIgnoresLateEnd() throws {
         let item = TodoItem(title: "权限中断")
         let section = TodoEditorSectionSnapshot(
@@ -1058,6 +1185,179 @@ final class TodoEditorRowViewTests: XCTestCase {
         )
     }
 
+    func testSingleLineHeightAndFirstLineControlsStayAlignedDuringComposition() throws {
+        let item = TodoItem(title: "")
+        let selection = SelectionManager()
+        let row = TodoEditorRowView(
+            snapshot: TodoEditorItemSnapshot(item: item, selectionManager: selection),
+            editorEntry: makeEntry()
+        )
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 440, height: 220),
+            styleMask: [], backing: .buffered, defer: false
+        )
+        let content = try XCTUnwrap(window.contentView)
+        content.addSubview(row)
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            row.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            row.topAnchor.constraint(equalTo: content.topAnchor)
+        ])
+        let title = try XCTUnwrap(firstSubview(of: TodoEditorTextView.self, in: row))
+        let check = try XCTUnwrap(firstSubview(of: NSButton.self, in: row))
+        let layout = try XCTUnwrap(title.layoutManager)
+        let container = try XCTUnwrap(title.textContainer)
+        window.makeFirstResponder(title)
+        content.layoutSubtreeIfNeeded()
+        let height = row.bounds.height
+        func checkLayout(_ name: String) {
+            content.layoutSubtreeIfNeeded()
+            layout.ensureLayout(for: container)
+            let textTop = row.bounds.height - row.convert(title.bounds, from: title).maxY + title.textContainerOrigin.y
+            let checkMid = row.bounds.height - row.convert(check.bounds, from: check).midY
+            XCTAssertEqual(row.bounds.height, height, accuracy: 0.1, name)
+            if layout.numberOfGlyphs > 0 {
+                let line = layout.lineFragmentUsedRect(forGlyphAt: 0, effectiveRange: nil)
+                XCTAssertEqual(textTop + line.midY, checkMid, accuracy: 1, name)
+            }
+        }
+        checkLayout("empty")
+        item.title = "已有待办"
+        row.apply(snapshot: TodoEditorItemSnapshot(item: item, selectionManager: selection))
+        checkLayout("existing")
+        title.insertText("", replacementRange: NSRange(location: 0, length: title.string.utf16.count))
+        checkLayout("cleared")
+        title.insertText("A", replacementRange: title.selectedRange())
+        checkLayout("latin")
+        title.setMarkedText("ce", selectedRange: NSRange(location: 2, length: 0), replacementRange: title.selectedRange())
+        checkLayout("pinyin")
+        title.insertText("测试", replacementRange: title.markedRange())
+        checkLayout("chinese")
+        title.insertText("。🌊", replacementRange: title.selectedRange())
+        checkLayout("mixed")
+        for text in ["文字", "1", "T", "下一行", "a", ""] {
+            title.insertText(text, replacementRange: NSRange(location: 0, length: title.string.utf16.count))
+            checkLayout(text)
+        }
+        title.insertText("首行", replacementRange: title.selectedRange())
+        title.insertText("\n下一行", replacementRange: title.selectedRange())
+        content.layoutSubtreeIfNeeded()
+        let twoLines = row.bounds.height
+        XCTAssertGreaterThan(twoLines, height)
+        for text in ["首行\n下一行", "A\nB", "英文 Test\n下一行", "字🌊\n新"] {
+            title.insertText(text, replacementRange: NSRange(location: 0, length: title.string.utf16.count))
+            content.layoutSubtreeIfNeeded()
+            XCTAssertEqual(row.bounds.height, twoLines, accuracy: 0.1)
+        }
+        XCTAssertEqual(row.bounds.height - row.convert(check.bounds, from: check).midY, height / 2, accuracy: 1)
+    }
+
+    func testSameSnapshotRollsOverAtNewYearWithoutReapplyingRows() throws {
+        let calendar = Calendar.current
+        let initial = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 31, hour: 23)))
+        let day = DaySection(date: initial)
+        let section = TodoEditorSectionSnapshot(
+            section: day, items: [TodoItem(title: "校对", dayDate: day.date)], selectionManager: SelectionManager()
+        )
+        let controller = TodoEditorViewController()
+        let entry = makeEntry()
+        func show(_ date: Date) {
+            controller.update(sections: [section], emptyTitle: "", editorEntry: entry, referenceDay: date)
+        }
+        show(initial)
+        let header = try XCTUnwrap(firstSubview(of: TodoEditorSectionHeader.self, in: controller.view))
+        let editor = try XCTUnwrap(firstSubview(of: TodoEditorTextView.self, in: controller.view))
+        XCTAssertEqual(header.titleButton.title, "今天")
+        editor.string = "尚未提交"
+        editor.setSelectedRange(NSRange(location: 1, length: 2))
+
+        show(try XCTUnwrap(calendar.date(byAdding: .hour, value: 2, to: initial)))
+        XCTAssertEqual(header.titleButton.title, "昨天")
+        show(try XCTUnwrap(calendar.date(byAdding: .day, value: 2, to: initial)))
+        XCTAssertEqual(header.titleButton.title, "12 月 31 日")
+        show(initial)
+        XCTAssertEqual(header.titleButton.title, "今天")
+        XCTAssertTrue(firstSubview(of: TodoEditorTextView.self, in: controller.view) === editor)
+        XCTAssertEqual(editor.string, "尚未提交")
+        XCTAssertEqual(editor.selectedRange(), NSRange(location: 1, length: 2))
+        XCTAssertTrue(header.titleButton.isEnabled)
+    }
+
+    func testNarrowHeaderKeepsTheDateVisibleNextToALongCustomTitle() throws {
+        let day = DaySection(date: .now, title: String(repeating: "很长的分组名称", count: 10))
+        let snapshot = TodoEditorSectionSnapshot(
+            section: day, items: [TodoItem(title: "校对", dayDate: day.date)], selectionManager: SelectionManager()
+        )
+        let header = TodoEditorSectionHeader(frame: NSRect(x: 0, y: 0, width: 285, height: 30))
+        header.apply(snapshot)
+        header.layoutSubtreeIfNeeded()
+        let date = try XCTUnwrap(header.arrangedSubviews.compactMap { $0 as? NSTextField }.first)
+        XCTAssertGreaterThanOrEqual(date.frame.width, date.intrinsicContentSize.width - 1)
+        XCTAssertGreaterThan(header.titleButton.frame.width, 40)
+        XCTAssertEqual(header.titleButton.title, day.title)
+    }
+
+    func testScheduledHeaderPreservesCustomTitleAndDateChangeAvailability() throws {
+        let day = DaySection(date: .now, title: "出行计划")
+        let selection = SelectionManager()
+        let empty = TodoEditorSectionSnapshot(section: day, items: [], selectionManager: selection)
+        let view = TodoEditorSectionView(snapshot: empty, editorEntry: makeEntry())
+        let title = try XCTUnwrap(firstSubview(of: NSButton.self, in: view))
+        XCTAssertEqual(title.title, day.title)
+        XCTAssertFalse(title.isEnabled)
+        XCTAssertEqual(title.toolTip, "添加待办后即可更改日期")
+
+        let populated = TodoEditorSectionSnapshot(
+            section: day, items: [TodoItem(title: "取票", dayDate: day.date)], selectionManager: selection
+        )
+        view.apply(snapshot: populated)
+        XCTAssertTrue(title.isEnabled)
+        XCTAssertEqual(title.title, day.title)
+        XCTAssertNil(title.toolTip)
+
+        view.bind(editorEntry: .readOnly)
+        view.apply(snapshot: populated)
+        XCTAssertFalse(title.isEnabled)
+        XCTAssertEqual(title.toolTip, "只读列表")
+    }
+
+    func testFilteredCompleteDateKeepsProgressAndDateButtonWithoutBecomingEmpty() throws {
+        let day = DaySection(date: .now, title: "已送印")
+        let completed = TodoItem(title: "核对页码", isCompleted: true, dayDate: day.date)
+        let filtered = TodoEditorSectionSnapshot(
+            section: day, items: [completed], selectionManager: SelectionManager()
+        ).hidingCompleted()
+        let view = TodoEditorSectionView(snapshot: filtered, editorEntry: makeEntry())
+        let header = try XCTUnwrap(firstSubview(of: TodoEditorSectionHeader.self, in: view))
+        XCTAssertTrue(header.titleButton.isEnabled)
+        XCTAssertTrue(header.arrangedSubviews.compactMap { $0 as? NSTextField }.contains { $0.stringValue == "1 / 1" })
+        XCTAssertNil(firstSubview(of: TodoEditorRowView.self, in: view))
+        let stack = try XCTUnwrap(firstSubview(of: NSStackView.self, in: view))
+        XCTAssertFalse(stack.arrangedSubviews.contains { $0 is NSButton })
+    }
+
+    func testEmptyLongTermAddButtonUsesItsOwnGroupAndRespectsReadOnlyAccess() throws {
+        var additions: [TodoDropDestination] = []
+        let entry = makeEntry(addItem: { additions.append($0) })
+        for isUrgent in [true, false] {
+            let snapshot = TodoEditorSectionSnapshot(
+                id: UUID(), title: isUrgent ? "紧急" : "重要",
+                destination: .longTerm(isUrgent: isUrgent), items: []
+            )
+            let view = TodoEditorSectionView(snapshot: snapshot, editorEntry: entry)
+            let stack = try XCTUnwrap(firstSubview(of: NSStackView.self, in: view))
+            let add = try XCTUnwrap(stack.arrangedSubviews.compactMap { $0 as? NSButton }.first)
+            XCTAssertEqual(add.title, "添加待办")
+            XCTAssertTrue(add.isEnabled)
+            add.performClick(nil)
+
+            view.bind(editorEntry: .readOnly)
+            view.apply(snapshot: snapshot)
+            XCTAssertFalse(add.isEnabled)
+        }
+        XCTAssertEqual(additions, [.longTerm(isUrgent: true), .longTerm(isUrgent: false)])
+    }
+
     private func makeEntry(
         access: TodoEditorAccess = .editable,
         claimCurrentList: @escaping () -> Bool = { true },
@@ -1078,6 +1378,8 @@ final class TodoEditorRowViewTests: XCTestCase {
         enterPressed: @escaping (UUID, EnterAction) -> Bool = { _, _ in false },
         deletePressed: @escaping (UUID, TodoTextSelection) -> Bool = { _, _ in false },
         prepareItemDrag: @escaping (UUID) -> Bool = { _ in true },
+        dropLayout: @escaping (UUID, TodoDropDestination) -> TodoGroupDropLayout? = { _, _ in nil },
+        reportDropRejection: @escaping (TodoListActionRejection) -> Void = { _ in },
         toggleCompleted: @escaping (UUID) -> Void = { _ in },
         indent: @escaping (UUID) -> Void = { _ in },
         outdent: @escaping (UUID) -> Void = { _ in },
@@ -1106,6 +1408,8 @@ final class TodoEditorRowViewTests: XCTestCase {
             enterPressed: enterPressed,
             deletePressed: deletePressed,
             prepareItemDrag: prepareItemDrag,
+            dropLayout: dropLayout,
+            reportDropRejection: reportDropRejection,
             toggleCompleted: toggleCompleted,
             indent: indent,
             outdent: outdent,

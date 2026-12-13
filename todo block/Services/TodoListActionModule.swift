@@ -6,6 +6,7 @@ enum TodoListActionRejection: Equatable {
     case openMainWindowForHistory
     case itemNoLongerAvailable
     case sectionDateOccupied
+    case hiddenChildBlocksDrop
 }
 
 enum TodoListActionResult: Equatable {
@@ -180,6 +181,12 @@ final class TodoListActionModule {
                 }
                 return true
             },
+            dropLayout: { [self] itemId, destination in
+                parentChildGroupMoveModule.dropLayout(draggedItemId: itemId, destination: destination)
+            },
+            reportDropRejection: { [feedbackPresenter] reason in
+                feedbackPresenter.consume(.rejected(reason))
+            },
             toggleCompleted: { [self] itemId in
                 guard claimCurrentList() else { return }
                 _ = toggleCompleted(itemId: itemId)
@@ -189,7 +196,9 @@ final class TodoListActionModule {
                       let item = self.store.todoItemsCache[itemId]
                 else { return }
                 prepareForExternalAction()
-                store.indentItem(item, selectionManager: selectionManager)
+                store.indentItem(
+                    item, hidingCompleted: selectionManager.hidesCompletedItems, selectionManager: selectionManager
+                )
             },
             outdent: { [self] itemId in
                 guard claimCurrentList(),
@@ -750,7 +759,7 @@ final class TodoListActionModule {
         horizontalOffset: CGFloat?
     ) {
         guard let item = store.todoItemsCache[itemId] else { return }
-        let items = store.items(in: store.destination(for: item))
+        let items = selectionManager.visibleItems(in: store.items(in: store.destination(for: item)))
         let focusedItemIdBeforeMove = selectionManager.focusedItemId
         switch direction {
         case .up:

@@ -10,17 +10,20 @@ struct TodoEditorRepresentable: NSViewControllerRepresentable {
     var emptyTitle: String = "暂无待办"
     var editorEntry: TodoEditorEntry = .readOnly
     var revealRequest: TodoHistoryRevealRequest? = nil
+    let referenceDay: Date
 
     init(
         sections: [TodoEditorSectionSnapshot],
         emptyTitle: String = "暂无待办",
         editorEntry: TodoEditorEntry = .readOnly,
-        revealRequest: TodoHistoryRevealRequest? = nil
+        revealRequest: TodoHistoryRevealRequest? = nil,
+        referenceDay: Date = .now
     ) {
         self.sections = sections
         self.emptyTitle = emptyTitle
         self.editorEntry = editorEntry
         self.revealRequest = revealRequest
+        self.referenceDay = referenceDay
     }
 
     func makeNSViewController(context: Context) -> TodoEditorViewController {
@@ -29,7 +32,8 @@ struct TodoEditorRepresentable: NSViewControllerRepresentable {
             sections: sections,
             emptyTitle: emptyTitle,
             editorEntry: editorEntry,
-            revealRequest: revealRequest
+            revealRequest: revealRequest,
+            referenceDay: referenceDay
         )
         return controller
     }
@@ -42,7 +46,8 @@ struct TodoEditorRepresentable: NSViewControllerRepresentable {
             sections: sections,
             emptyTitle: emptyTitle,
             editorEntry: editorEntry,
-            revealRequest: revealRequest
+            revealRequest: revealRequest,
+            referenceDay: referenceDay
         )
     }
 }

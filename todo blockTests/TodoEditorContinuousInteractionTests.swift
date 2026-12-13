@@ -96,10 +96,10 @@ final class TodoEditorContinuousInteractionTests: XCTestCase {
             interaction.beginItemDrag(itemId: itemId, location: firstLocation)
         )
         let destination = TodoDropDestination.longTerm(isUrgent: false)
-        let drop = TodoEditorContinuousDropLocation(
+        let drop = TodoEditorDropRequest(
             destination: destination,
             index: 2,
-            indentLevel: 1
+            requestedIndentLevel: 1
         )
 
         XCTAssertTrue(
