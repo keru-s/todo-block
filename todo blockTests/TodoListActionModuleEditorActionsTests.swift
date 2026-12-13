@@ -751,6 +751,55 @@ final class TodoListActionModuleEditorActionsTests: XCTestCase {
         XCTAssertFalse(store.canUndo)
     }
 
+    func testFilteredTabCanUseACompletedParentKeptVisibleByAnOpenChild() {
+        let store = TodoStore.shared
+        let (rows, section) = outline([(0, true), (1, false), (0, false)], focus: 2, title: "C")
+        let entry = makeModule(store: store).editorEntry
+        selectionManager.hidesCompletedItems = true
+        let ids = rows.map(\.id)
+        func items() -> [TodoItem] { store.items(in: section.destination) }
+
+        // A 已勾选，未完成的 B 让它保留在列表里。C 应当接在 B 后面。
+        entry.indent(ids[2])
+        XCTAssertEqual(items().map(\.indentLevel), [0, 1, 1])
+        XCTAssertTrue(store.undo())
+
+        let hidden = store.createItem(title: "H", isCompleted: true, dayDate: rows[0].dayDate, afterItem: rows[1])
+        store.undoManager.clear()
+        let before = items().map(\.id)
+        XCTAssertEqual(before, [ids[0], ids[1], hidden.id, ids[2]])
+        XCTAssertEqual(selectionManager.visibleItems(in: items()).map(\.id), ids)
+        entry.indent(ids[2])
+
+        let moved = items()
+        XCTAssertEqual(moved.map(\.id), ids + [hidden.id])
+        XCTAssertEqual(moved.map(\.indentLevel), [0, 1, 1, 0])
+        XCTAssertEqual(TodoHierarchyBlockEngine.block(startingAt: 0, in: moved)?.itemIds, ids)
+        XCTAssertEqual(moved.filter(\.isCompleted).map(\.id), [ids[0], hidden.id])
+        XCTAssertEqual(selectionManager.visibleItems(in: moved).map(\.id), ids)
+        XCTAssertTrue(store.undo())
+        XCTAssertEqual(items().map(\.id), before)
+        XCTAssertEqual(rows[2].indentLevel, 0)
+        XCTAssertFalse(store.canUndo)
+        XCTAssertTrue(store.redo())
+        XCTAssertEqual(items().map(\.id), ids + [hidden.id])
+    }
+
+    func testFilteredTabRejectsACompletedParentWhenItsWholeBranchIsHidden() {
+        let store = TodoStore.shared
+        let (rows, section) = outline([
+            (0, true), (1, true), (0, true), (0, false)
+        ], focus: 3, kind: .longTermUrgent, title: "C")
+        selectionManager.hidesCompletedItems = true
+        XCTAssertEqual(selectionManager.visibleItems(in: rows).map(\.id), [rows[3].id])
+        makeModule(store: store).editorEntry.indent(rows[3].id)
+        let result = store.items(in: section.destination)
+        XCTAssertEqual(result.map(\.id), rows.map(\.id))
+        XCTAssertEqual(result.map(\.indentLevel), [0, 1, 0, 0])
+        XCTAssertEqual(selectionManager.visibleItems(in: result).map(\.id), [rows[3].id])
+        XCTAssertFalse(store.canUndo)
+    }
+
     func testFilteredTabWithoutVisibleSiblingDoesNotRevealAHiddenParent() {
         let store = TodoStore.shared
         let (items, section) = outline([(0, true), (0, false), (1, true), (1, false)], focus: 3)

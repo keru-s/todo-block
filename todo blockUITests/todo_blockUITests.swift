@@ -156,6 +156,30 @@ final class todo_blockUITests: XCTestCase {
     }
 
     @MainActor
+    func testFilteredTabCanChooseACompletedButVisibleParent() throws {
+        let (app, titles) = try filteredOutline("""
+            - [x] A
+              - [ ] B
+            - [x] H
+            - [ ] C
+            """)
+        XCTAssertEqual(titles.count, 3)
+        let a = titles.element(boundBy: 0), b = titles.element(boundBy: 1), c = titles.element(boundBy: 2)
+        XCTAssertEqual(a.value as? String, "A")
+        XCTAssertEqual(b.value as? String, "B")
+        XCTAssertEqual(c.value as? String, "C")
+        XCTAssertEqual(c.frame.minX, a.frame.minX, accuracy: 1)
+        XCTAssertGreaterThan(b.frame.minX, a.frame.minX)
+        c.click()
+        app.typeKey(.tab, modifierFlags: [])
+        XCTAssertEqual(titles.count, 3)
+        XCTAssertEqual(c.frame.minX, b.frame.minX, accuracy: 1)
+        app.typeKey("z", modifierFlags: .command)
+        XCTAssertEqual(c.frame.minX, a.frame.minX, accuracy: 1)
+        XCTAssertEqual(titles.count, 3)
+    }
+
+    @MainActor
     func testFilteredLastChildCannotMoveIntoAHiddenRootByMenuOrShortcut() throws {
         let (app, alpha, beta, gamma) = try filteredList()
         beta.click()

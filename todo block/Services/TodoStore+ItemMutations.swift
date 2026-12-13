@@ -590,9 +590,10 @@ extension TodoStore {
             let gap = (lastVisible.map { $0 + 1 } ?? 0)..<itemIndex
             let target = gap.first { levels[$0] <= block.rootIndentLevel } ?? itemIndex
             if target < itemIndex {
+                // 已勾选的同级项若仍有未完成后代，就仍是可见的父项。
                 guard let lastVisible,
                       let parent = (0...lastVisible).last(where: { levels[$0] <= block.rootIndentLevel }),
-                      levels[parent] == block.rootIndentLevel, !preceding[parent].isCompleted
+                      levels[parent] == block.rootIndentLevel, !hidden.contains(parent)
                 else { return }
 
                 // 在可见父项已有的子项之后、隐藏分支之前插入整组，共用一次缩进的选区和历史。
