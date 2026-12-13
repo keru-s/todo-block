@@ -587,8 +587,9 @@ extension TodoStore {
             guard !hidden.contains(itemIndex) else { return }
             let preceding = destinationItems[..<itemIndex]
             let lastVisible = preceding.indices.last { !hidden.contains($0) }
-            let gap = preceding[(lastVisible.map { $0 + 1 } ?? 0)...]
-            if let target = gap.indices.first(where: { levels[$0] <= block.rootIndentLevel }) {
+            let gap = (lastVisible.map { $0 + 1 } ?? 0)..<itemIndex
+            let target = gap.first { levels[$0] <= block.rootIndentLevel } ?? itemIndex
+            if target < itemIndex {
                 guard let lastVisible,
                       let parent = (0...lastVisible).last(where: { levels[$0] <= block.rootIndentLevel }),
                       levels[parent] == block.rootIndentLevel, !preceding[parent].isCompleted
@@ -605,6 +606,21 @@ extension TodoStore {
                     newSnapshots[index] = newSnapshots[index].replacing(sortOrder: order)
                     previous = order
                 }
+            }
+
+            // 父项已在可达的最深一级时，整体加一仍可能把组内相邻子项变成父子。
+            // 只拦截会让隐藏分支获得未完成后代的操作。
+            if hidden.intersects(integersIn: block.range) {
+                let proposed = TodoHierarchyBlockEngine.normalizedIndentLevels(
+                    newSnapshots.map(\.indentLevel),
+                    baseIndentLevel: target == 0 ? 0 : levels[target - 1] + 1
+                )
+                let hiddenAfter = TodoHierarchyBlockEngine.hiddenCompletedIndices(normalizedLevels: proposed) {
+                    newSnapshots[$0].isCompleted
+                }
+                guard newSnapshots.indices.allSatisfy({
+                    !hidden.contains(itemIndex + $0) || hiddenAfter.contains($0)
+                }) else { return }
             }
         }
         let selectionTransitions: [TodoSelectionTransition] = selectionManager.map { manager in

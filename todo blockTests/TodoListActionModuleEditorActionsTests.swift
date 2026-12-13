@@ -641,6 +641,29 @@ final class TodoListActionModuleEditorActionsTests: XCTestCase {
         XCTAssertFalse(store.canUndo)
     }
 
+    func testFilteredTabOnParentCannotNestAnOpenSiblingUnderItsHiddenChild() {
+        let store = TodoStore.shared
+        let (rows, section) = outline([(0, false), (1, true), (1, false)], focus: 0)
+        selectionManager.hidesCompletedItems = true
+        makeModule(store: store).editorEntry.indent(rows[0].id)
+        let result = store.items(in: section.destination)
+        XCTAssertEqual(result.map(\.indentLevel), [0, 1, 1])
+        XCTAssertEqual(TodoHierarchyBlockEngine.block(startingAt: 1, in: result)?.itemIds, [rows[1].id])
+        XCTAssertEqual(selectionManager.visibleItems(in: result).map(\.id), [rows[0].id, rows[2].id])
+        XCTAssertFalse(store.canUndo)
+    }
+
+    func testFilteredTabStillMovesAnIntactGroupWithATrailingHiddenChild() {
+        let store = TodoStore.shared
+        let (rows, _) = outline([(0, false), (1, true)], focus: 0)
+        selectionManager.hidesCompletedItems = true
+        makeModule(store: store).editorEntry.indent(rows[0].id)
+        XCTAssertEqual(rows.map(\.indentLevel), [1, 2])
+        XCTAssertEqual(selectionManager.visibleItems(in: rows).map(\.id), [rows[0].id])
+        XCTAssertTrue(store.undo())
+        XCTAssertEqual(rows.map(\.indentLevel), [0, 1])
+    }
+
     func testConsecutiveFilteredTabsCanReachAVisibleParentPastAHiddenBranch() {
         let store = TodoStore.shared
         let (items, section) = outline([(0, false), (1, false), (1, true), (0, false)], focus: 3)

@@ -53,6 +53,14 @@ final class todo_blockUITests: XCTestCase {
         XCTAssertFalse(beta.exists)
         XCTAssertEqual(gamma.frame.minX, secondLevel, accuracy: 1)
 
+        // 改为缩进整个父子组，也不能让已隐藏的 Beta 变成 Gamma 的父项。
+        let root = alpha.frame.minX
+        alpha.click()
+        app.typeKey(.tab, modifierFlags: [])
+        XCTAssertFalse(beta.exists)
+        XCTAssertEqual(alpha.frame.minX, root, accuracy: 1)
+        XCTAssertEqual(gamma.frame.minX, secondLevel, accuracy: 1)
+
         app.typeKey("z", modifierFlags: .command)
         XCTAssertEqual(gamma.frame.minX, alpha.frame.minX, accuracy: 1)
         XCTAssertFalse(beta.exists)
