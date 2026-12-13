@@ -16,7 +16,7 @@
 
 ## 场景 A：单元测试
 
-运行 `./scripts/run-unit-tests.sh`。脚本用临时 Xcode 方案指定后台内存宿主，覆盖 `Config/NoSigning.Debug.xcconfig`，使用开发签名。签名失败时查场景 C。部分用例会改系统剪贴板。
+运行 `./scripts/run-unit-tests.sh`。脚本用临时 Xcode 方案向后台宿主传入 `-UITestRecoveryState none -UITestInMemoryStore`，分别隔离恢复点和待办库。构建时覆盖 `Config/NoSigning.Debug.xcconfig`，使用开发签名。签名失败时查场景 C。部分用例会改系统剪贴板。
 
 遇到调试器授权弹框时，先查看 **Developer Mode** 和账号组。此前在本机开启开发者模式后，单测不再反复请求调试器授权。
 

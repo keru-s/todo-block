@@ -11,6 +11,17 @@ import XCTest
 
 @MainActor
 final class TodoBackupRecoveryStoreTests: XCTestCase {
+    func testBackgroundUnitHostIsolatesBothTasksAndRecoveryPoints() throws {
+        // 仅脚本生成的后台宿主使用这套启动参数，普通 Xcode 方案不受限制。
+        guard Bundle.main.object(forInfoDictionaryKey: "LSBackgroundOnly") as? Bool == true else { return }
+        let arguments = ProcessInfo.processInfo.arguments
+        XCTAssertTrue(arguments.contains("-UITestInMemoryStore"))
+        let flag = try XCTUnwrap(arguments.firstIndex(of: "-UITestRecoveryState"))
+        XCTAssertEqual(arguments.dropFirst(flag + 1).first, "none")
+        let recovery = try TodoBackupRecoveryStore.applicationSupportStore()
+        XCTAssertEqual(recovery.directoryURL.lastPathComponent, "UITestBackupRecovery")
+    }
+
     func testStagedRecoveryPointSurvivesRestartWhenPromotionDidNotFinish() throws {
         let root = FileManager.default.temporaryDirectory
             .appending(path: UUID().uuidString, directoryHint: .isDirectory)

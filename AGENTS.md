@@ -15,7 +15,7 @@
 
 | 要验证的内容 | 入口和注意事项 |
 | --- | --- |
-| 逻辑、存储、编辑器回归 | `./scripts/run-unit-tests.sh` 用临时方案让单测宿主在后台使用内存库，串行运行 `todo blockTests`。开发中可以追加 `测试类/测试方法`。部分用例会改系统剪贴板。 |
+| 逻辑、存储、编辑器回归 | `./scripts/run-unit-tests.sh` 用临时方案让单测宿主在后台使用内存库和测试专用恢复目录，串行运行 `todo blockTests`。开发中可以追加 `测试类/测试方法`。部分用例会改系统剪贴板。 |
 | 界面、拖放、组词、跨日、保存失败 | `./scripts/ui-harness/run.sh` 构建并打开独立的 `TodoUIHarness`。确认窗口标有「仅内存样例」，按[操作与预期结果](scripts/ui-harness/README.md)核对。加 `--build-only` 可只编译。 |
 | 真实状态栏、弹窗生命周期和系统菜单 | 先确认日常实例已退出，再用 `open "build/Debug/todo block.app" --args -UITestInMemoryStore -UITestRecoveryState none` 启动签名版。核对新进程参数后再操作。待办库和导入恢复目录分别隔离，偏好仍与日常版本共享。 |
 | XCUITest | `./scripts/run-ui-tests.sh --keep-input-source 测试类/测试方法`。可用 `todo_blockUITests/testFilteredTabCannotMakeHiddenSecondLevelItemAParent` 回归隐藏后的连续缩进。新用例要隔离内存库和恢复目录。脚本默认临时切换键盘布局，保留原输入源时用该选项。测试可能占用前台键鼠。 |
