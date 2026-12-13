@@ -23,18 +23,19 @@ struct TodoGroupDropLayout {
     init?(
         draggedItemId: UUID,
         selectedItemIds: Set<UUID>,
-        source: [TodoItem],
-        destination: [TodoItem],
+        source: [TodoItemSnapshot],
+        destination: [TodoItemSnapshot],
         hidingCompleted: Bool
     ) {
         guard let draggedIndex = source.firstIndex(where: { $0.id == draggedItemId }) else { return nil }
+        let ids = source.map(\.id)
         usesSelection = selectedItemIds.count > 1
             && selectedItemIds.contains(draggedItemId)
-            && selectedItemIds.isSubset(of: source.map(\.id))
+            && selectedItemIds.isSubset(of: ids)
         let roots = usesSelection ? selectedItemIds : [draggedItemId]
-        blocks = TodoHierarchyBlockEngine.selectedBlocks(rootedAt: roots, in: source)
+        let levels = TodoHierarchyBlockEngine.normalizedIndentLevels(source.map(\.indentLevel), baseIndentLevel: 0)
+        blocks = TodoHierarchyBlockEngine.selectedBlocks(rootedAt: roots, itemIds: ids, indentLevels: levels)
         sourceIndices = blocks.flatMap(\.range)
-        let levels = TodoHierarchyBlockEngine.normalizedIndentLevels(in: source)
         sourceLevels = levels
         draggedLevel = levels[draggedIndex]
         // 各组连续落下时，后一个独立组不能比前一组更深。并排的组一起给后代留空间，

@@ -555,82 +555,20 @@ extension TodoStore {
         hidingCompleted: Bool = false,
         selectionManager: SelectionManager?
     ) {
-        let destinationItems = items(in: destination(for: item))
-        guard
-            let itemIndex = destinationItems.firstIndex(where: { $0.id == item.id }),
-            let block = TodoHierarchyBlockEngine.block(startingAt: itemIndex, in: destinationItems)
-        else { return }
+        let snapshots = items(in: destination(for: item)).map(TodoItemSnapshot.init)
+        let transitions = TodoIndentRule.transitions(
+            in: snapshots, for: item.id, requestedDelta: requestedDelta, hidingCompleted: hidingCompleted
+        )
+        guard !transitions.isEmpty else { return }
 
-        let blockIndentLevels = block.range.map { destinationItems[$0].indentLevel }
-        let appliedDelta: Int
-        if requestedDelta > 0 {
-            appliedDelta = min(
-                requestedDelta,
-                TodoItem.maxIndentLevel - (blockIndentLevels.max() ?? 0)
-            )
-        } else {
-            appliedDelta = max(requestedDelta, -(blockIndentLevels.min() ?? 0))
-        }
-        guard appliedDelta != 0 else { return }
-
-        let blockItems = block.range.map { destinationItems[$0] }
-        let oldSnapshots = blockItems.map { TodoItemSnapshot(from: $0) }
-        var newSnapshots = oldSnapshots.enumerated().map { offset, snapshot in
-            snapshot.replacing(indentLevel: blockIndentLevels[offset] + appliedDelta)
-        }
-        let levels = TodoHierarchyBlockEngine.normalizedIndentLevels(in: destinationItems)
-        var target = itemIndex
-        if hidingCompleted {
-            // 连按 Tab 时视图可能尚未刷新。隐藏范围和父项都按当前顺序与层级查找。
-            let hidden = TodoHierarchyBlockEngine.hiddenCompletedIndices(normalizedLevels: levels) {
-                destinationItems[$0].isCompleted
-            }
-            guard !hidden.contains(itemIndex) else { return }
-            let preceding = destinationItems[..<itemIndex]
-            let lastVisible = preceding.indices.last { !hidden.contains($0) }
-            let gap = (lastVisible.map { $0 + 1 } ?? 0)..<itemIndex
-            target = gap.first { levels[$0] <= block.rootIndentLevel } ?? itemIndex
-            if target < itemIndex {
-                // 已勾选的同级项若仍有未完成后代，就仍是可见的父项。
-                guard let lastVisible,
-                      let parent = (0...lastVisible).last(where: { levels[$0] <= block.rootIndentLevel }),
-                      levels[parent] == block.rootIndentLevel, !hidden.contains(parent)
-                else { return }
-
-                // 在可见父项已有的子项之后、隐藏分支之前插入整组，共用一次缩进的选区和历史。
-                let lower = preceding[target - 1].sortOrder
-                let upper = preceding[target].sortOrder
-                let step = (upper - lower) / Double(newSnapshots.count + 1)
-                var previous = lower
-                for index in newSnapshots.indices {
-                    let order = lower + Double(index + 1) * step
-                    guard previous < order, order < upper else { return }
-                    newSnapshots[index] = newSnapshots[index].replacing(sortOrder: order)
-                    previous = order
-                }
-            }
-        }
-
-        // 父项不能再深入时，逐行加一可能把两个同级子项变成父子。只允许整组保留相对层级的缩进。
-        if appliedDelta > 0, newSnapshots.count > 1 {
-            let proposed = TodoHierarchyBlockEngine.normalizedIndentLevels(
-                newSnapshots.map(\.indentLevel),
-                baseIndentLevel: target == 0 ? 0 : levels[target - 1] + 1
-            )
-            guard proposed.indices.allSatisfy({
-                proposed[$0] - proposed[0] == levels[itemIndex + $0] - block.rootIndentLevel
-            }) else { return }
-        }
         let selectionTransitions: [TodoSelectionTransition] = selectionManager.map { manager in
             let state = TodoSelectionState(selectionManager: manager)
             return [TodoSelectionTransition(selectionManager: manager, before: state, after: state)]
         } ?? []
         undoManager.perform(
             TodoOperationUnit(
-                actionName: appliedDelta > 0 ? "缩进" : "反缩进",
-                itemTransitions: zip(oldSnapshots, newSnapshots).map {
-                    TodoItemTransition(before: $0.0, after: $0.1)
-                },
+                actionName: requestedDelta > 0 ? "缩进" : "反缩进",
+                itemTransitions: transitions,
                 selectionTransitions: selectionTransitions
             ),
             store: self

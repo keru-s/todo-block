@@ -34,7 +34,8 @@ final class TodoEditorDropResolverTests: XCTestCase {
         let source = TodoItem(title: "S")
         let target = [TodoItem(title: "A"), TodoItem(title: "B", indentLevel: 1)]
         let layout = try XCTUnwrap(TodoGroupDropLayout(
-            draggedItemId: source.id, selectedItemIds: [], source: [source], destination: target, hidingCompleted: false
+            draggedItemId: source.id, selectedItemIds: [], source: [TodoItemSnapshot(from: source)],
+            destination: target.map(TodoItemSnapshot.init), hidingCompleted: false
         ))
         for (index, expected) in [(0, 0), (1, 1), (2, 2)] {
             let drop = TodoEditorDropResolver.resolvedDrop(
@@ -51,7 +52,7 @@ final class TodoEditorDropResolverTests: XCTestCase {
         let target = [0, 1, 2, 3].map { TodoItem(title: "目标", indentLevel: $0) }
         let layout = try XCTUnwrap(TodoGroupDropLayout(
             draggedItemId: rows[0].id, selectedItemIds: [rows[0].id, rows[2].id, rows[4].id],
-            source: rows, destination: target, hidingCompleted: false
+            source: rows.map(TodoItemSnapshot.init), destination: target.map(TodoItemSnapshot.init), hidingCompleted: false
         ))
         XCTAssertEqual(layout.sourceIndices, [0, 2, 3, 4])
         XCTAssertEqual(layout.position(before: 4, indentLevel: 4)?.indentLevels, [3, 3, 4, 3])

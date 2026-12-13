@@ -128,7 +128,8 @@ final class TodoListPresentationTests: XCTestCase {
         let target = items(rows)
         let source = TodoItem(title: "移入")
         let layout = try XCTUnwrap(TodoGroupDropLayout(
-            draggedItemId: source.id, selectedItemIds: [], source: [source], destination: target, hidingCompleted: true
+            draggedItemId: source.id, selectedItemIds: [], source: [TodoItemSnapshot(from: source)],
+            destination: target.map(TodoItemSnapshot.init), hidingCompleted: true
         ))
         let section = TodoEditorSectionSnapshot(section: DaySection(), items: target, selectionManager: SelectionManager())
         return (section.hidingCompleted(), layout)

@@ -342,8 +342,9 @@ final class TodoEditorRowViewTests: XCTestCase {
         let section = TodoEditorSectionSnapshot(
             section: DaySection(), items: items, selectionManager: SelectionManager()
         ).hidingCompleted()
+        let snapshots = items.map(TodoItemSnapshot.init)
         let layout = try XCTUnwrap(TodoGroupDropLayout(
-            draggedItemId: b.id, selectedItemIds: [], source: items, destination: items, hidingCompleted: true
+            draggedItemId: b.id, selectedItemIds: [], source: snapshots, destination: snapshots, hidingCompleted: true
         ))
         var submissions: [TodoGroupDropLayout.Position] = []
         let entry = makeEntry(
