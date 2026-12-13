@@ -190,6 +190,62 @@ final class todo_blockUITests: XCTestCase {
     }
 
     @MainActor
+    func testMovingUpPastHiddenSiblingDoesNotAdoptSkippedLevelNeighbor() throws {
+        let (app, titles) = try seededOutline("""
+            - [ ] A
+            - [ ] B
+            - [ ] H
+            - [ ] C
+            """)
+        func row(_ title: String) -> XCUIElement {
+            titles.matching(NSPredicate(format: "value == %@", title)).firstMatch
+        }
+        let b = row("B"), c = row("C"), h = row("H")
+        b.click()
+        app.typeKey(.tab, modifierFlags: [])
+        app.typeKey(.tab, modifierFlags: [])
+        h.click()
+        app.typeKey(.tab, modifierFlags: [])
+        c.click()
+        app.typeKey(.tab, modifierFlags: [])
+        h.click()
+        app.typeKey(.return, modifierFlags: .command)
+        XCTAssertTrue(h.waitForNonExistence(timeout: 3))
+        let originalX = b.frame.minX
+        XCTAssertGreaterThan(originalX, c.frame.minX)
+        c.click()
+        app.typeKey(.upArrow, modifierFlags: .command)
+        XCTAssertLessThan(c.frame.minY, b.frame.minY)
+        app.typeKey(.return, modifierFlags: .command)
+        XCTAssertTrue(c.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(b.exists, "勾选 C 不应带走 B")
+        app.typeKey("z", modifierFlags: .command)
+        XCTAssertTrue(c.waitForExistence(timeout: 3))
+        app.typeKey("z", modifierFlags: .command)
+        XCTAssertGreaterThan(c.frame.minY, b.frame.minY)
+        XCTAssertEqual(b.frame.minX, originalX, accuracy: 1)
+        c.click()
+        let menu = app.menuBars.menuBarItems["排序"]
+        menu.click()
+        let up = menu.menuItems["上移当前待办"]
+        XCTAssertTrue(up.waitForExistence(timeout: 3))
+        XCTAssertTrue(up.isEnabled)
+        up.click()
+        XCTAssertLessThan(c.frame.minY, b.frame.minY)
+        XCTAssertEqual(b.frame.minX, c.frame.minX, accuracy: 1)
+        c.click()
+        app.typeKey("a", modifierFlags: .command)
+        app.typeKey(.delete, modifierFlags: [])
+        app.typeKey(.delete, modifierFlags: [])
+        XCTAssertFalse(c.exists)
+        XCTAssertTrue(b.exists, "删除 C 不应带走 B")
+        XCTAssertFalse(h.exists)
+        app.typeKey("z", modifierFlags: .command)
+        XCTAssertTrue(c.waitForExistence(timeout: 3))
+        XCTAssertEqual(b.frame.minX, c.frame.minX, accuracy: 1)
+    }
+
+    @MainActor
     func testFilteredLastChildCannotMoveIntoAHiddenRootByMenuOrShortcut() throws {
         let (app, alpha, beta, gamma) = try filteredList()
         beta.click()

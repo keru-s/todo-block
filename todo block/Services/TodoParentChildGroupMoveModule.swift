@@ -614,8 +614,8 @@ final class TodoParentChildGroupMoveModule {
                 sortOrder: baseSortOrder + Double(offset) * stepSize
             )
         }
-        // 原来跳级的邻行紧接隐藏子项时，仅在层级会变深时保住它原有的归属。
-        if hidden.contains(movingRange.upperBound - 1), snapshots.indices.contains(targetInsertIndex) {
+        // 前驱改变后，原来跳级的邻行可能变成移动组的子项，与两者是否可见无关。
+        if snapshots.indices.contains(targetInsertIndex) {
             let next = snapshots[targetInsertIndex]
             let level = indentLevels[targetInsertIndex]
             if next.indentLevel > level, let last = movedSnapshots.last, last.indentLevel >= level {

@@ -589,6 +589,60 @@ final class TodoListActionModuleEditorActionsTests: XCTestCase {
         XCTAssertEqual(rows.map(\.indentLevel), [0, 1, 2, 2])
     }
 
+    func testMovingUpPastHiddenSiblingDoesNotAdoptSkippedLevelNeighbor() {
+        let store = TodoStore.shared
+        // A、B、H、C。B 连按两次 Tab，实际仍是 A 的直接子项。
+        let (rows, section) = outline([(0, false), (2, false), (1, true), (1, false)], focus: 3)
+        let ids = rows.map(\.id)
+        let original = rows.map(TodoItemSnapshot.init)
+        let module = makeModule(store: store)
+        selectionManager.hidesCompletedItems = true
+        func items() -> [TodoItem] { store.items(in: section.destination) }
+        func assertIndependent() {
+            let after = items()
+            XCTAssertEqual(after.map(\.id), [0, 3, 1, 2].map { ids[$0] })
+            XCTAssertEqual(TodoHierarchyBlockEngine.normalizedIndentLevels(in: after), [0, 1, 1, 1])
+            XCTAssertEqual(TodoHierarchyBlockEngine.block(startingAt: 1, in: after)?.itemIds, [ids[3]])
+            XCTAssertEqual(selectionManager.visibleItems(in: after).map(\.id), [ids[0], ids[3], ids[1]])
+            XCTAssertTrue(original[2].matchesUserState(of: rows[2]))
+        }
+
+        XCTAssertEqual(module.perform(.moveUp, invocation: .keyboardShortcut), .performed)
+        assertIndependent()
+        module.editorEntry.toggleCompleted(ids[3])
+        XCTAssertFalse(rows[1].isCompleted)
+        XCTAssertTrue(store.undo())
+        XCTAssertTrue(store.undo())
+        XCTAssertTrue(zip(original, items()).allSatisfy { $0.matchesUserState(of: $1) })
+        XCTAssertFalse(store.canUndo)
+
+        XCTAssertEqual(module.commandAvailability(.moveUp), .available)
+        XCTAssertEqual(module.perform(.moveUp), .performed)
+        assertIndependent()
+        XCTAssertTrue(selectionManager.deleteItems([ids[3]], store: store))
+        XCTAssertEqual(items().map(\.id), Array(ids.prefix(3)))
+        XCTAssertTrue(store.undo())
+        XCTAssertTrue(store.undo())
+        XCTAssertEqual(items().map(\.indentLevel), [0, 2, 1, 1])
+        XCTAssertTrue(store.redo())
+        assertIndependent()
+    }
+
+    func testMovingDownBeforeSkippedFirstChildKeepsItsExistingParent() {
+        let store = TodoStore.shared
+        let (rows, section) = outline([(0, false), (1, false), (0, false), (3, false), (4, false)], focus: 1)
+        let module = makeModule(store: store)
+        XCTAssertEqual(module.perform(.moveDown), .performed)
+        let moved = store.items(in: section.destination)
+        XCTAssertEqual(moved.map(\.id), [0, 2, 1, 3, 4].map { rows[$0].id })
+        XCTAssertEqual(TodoHierarchyBlockEngine.normalizedIndentLevels(in: moved), [0, 0, 1, 1, 2])
+        XCTAssertEqual(TodoHierarchyBlockEngine.block(startingAt: 2, in: moved)?.itemIds, [rows[1].id])
+        XCTAssertEqual(rows[4].indentLevel, 4)
+        XCTAssertTrue(store.undo())
+        XCTAssertEqual(rows.map(\.indentLevel), [0, 1, 0, 3, 4])
+        XCTAssertFalse(store.canUndo)
+    }
+
     func testFilteredMovePastSkippedLevelCannotAdoptThatRowUnderHiddenChild() {
         let store = TodoStore.shared
         let (rows, section) = outline([(0, false), (3, false), (1, false), (2, true)], focus: 2)
