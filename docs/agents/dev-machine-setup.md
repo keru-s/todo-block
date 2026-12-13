@@ -42,7 +42,7 @@ id -Gn "$(whoami)" | grep -o _developer
 
 可传入多个类名或测试方法。无参数会运行整个 UI 测试 target。所有用例均使用 `-UITestInMemoryStore` 和 `-UITestRecoveryState` 隔离待办库与恢复点。启动性能用例衡量空内存库的启动耗时。要保留当前输入法，在类名之前加 `--keep-input-source`。
 
-验证筛选后的层级时，可复用 [filteredOutline](../../todo%20blockUITests/todo_blockUITests.swift)。它通过 `app.launchEnvironment["TODO_UI_TEST_OUTLINE"]` 传入 Markdown 清单，两个空格表示一级缩进，`[x]` 表示已完成。仅 Debug 版在指定内存库并确认容器仅使用内存后加载这份样例，不占用剪贴板或撤销记录。
+验证待办层级时，可复用 [seededOutline](../../todo%20blockUITests/todo_blockUITests.swift)。它通过 `app.launchEnvironment["TODO_UI_TEST_OUTLINE"]` 传入 Markdown 清单，两个空格表示一级缩进，`[x]` 表示已完成。仅 Debug 版在指定内存库并确认容器仅使用内存后加载这份样例，不占用剪贴板或撤销记录。
 
 复制用例从内存库加载测试待办，实际执行多选和 Cmd+C。运行这些用例时会清空并使用系统剪贴板。
 

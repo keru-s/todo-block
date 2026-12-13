@@ -67,9 +67,13 @@ final class todo_blockUITests: XCTestCase {
     }
 
     @MainActor
-    private func filteredOutline(_ markdown: String) throws -> (XCUIApplication, XCUIElementQuery) {
+    private func seededOutline(
+        _ markdown: String, showsCompleted: Bool = false
+    ) throws -> (XCUIApplication, XCUIElementQuery) {
         continueAfterFailure = false
-        let app = try makeIsolatedTodoApp(arguments: ["-showsCompletedInMainWindow", "NO"])
+        let app = try makeIsolatedTodoApp(arguments: [
+            "-showsCompletedInMainWindow", showsCompleted ? "YES" : "NO"
+        ])
         app.launchEnvironment["TODO_UI_TEST_OUTLINE"] = markdown
         app.launch()
         let titles = app.todoMainWindow().descendants(matching: .textView).matching(identifier: "todo-title")
@@ -79,7 +83,7 @@ final class todo_blockUITests: XCTestCase {
 
     @MainActor
     func testFilteredGroupMovingDownKeepsVisibleSiblingsIndependent() throws {
-        let (app, titles) = try filteredOutline("""
+        let (app, titles) = try seededOutline("""
             - [ ] A
               - [ ] B
                 - [ ] C
@@ -134,7 +138,7 @@ final class todo_blockUITests: XCTestCase {
 
     @MainActor
     func testFilteredTabCanChooseACompletedButVisibleParent() throws {
-        let (app, titles) = try filteredOutline("""
+        let (app, titles) = try seededOutline("""
             - [x] A
               - [ ] B
             - [x] H
@@ -154,6 +158,35 @@ final class todo_blockUITests: XCTestCase {
         app.typeKey("z", modifierFlags: .command)
         XCTAssertEqual(c.frame.minX, a.frame.minX, accuracy: 1)
         XCTAssertEqual(titles.count, 3)
+    }
+
+    @MainActor
+    func testShowAllMoveCanDeleteJustOneOfTwoSiblings() throws {
+        let (app, titles) = try seededOutline("""
+            - [ ] A
+              - [ ] B
+                - [ ] C
+                  - [ ] D
+                  - [ ] E
+            - [ ] F
+            """, showsCompleted: true)
+        func row(_ title: String) -> XCUIElement {
+            titles.matching(NSPredicate(format: "value == %@", title)).firstMatch
+        }
+        XCTAssertEqual(titles.count, 6)
+        row("C").click()
+        app.typeKey(.downArrow, modifierFlags: .command)
+        XCTAssertGreaterThan(row("C").frame.minY, row("F").frame.minY)
+        XCTAssertEqual(row("D").frame.minX, row("E").frame.minX, accuracy: 1)
+        row("D").click()
+        app.typeKey("a", modifierFlags: .command)
+        app.typeKey(.delete, modifierFlags: [])
+        app.typeKey(.delete, modifierFlags: [])
+        XCTAssertFalse(row("D").exists)
+        XCTAssertTrue(row("E").exists, "删除 D 时不应带走 E")
+        XCTAssertEqual(titles.count, 5)
+        app.typeKey("z", modifierFlags: .command)
+        XCTAssertEqual(titles.count, 6)
     }
 
     @MainActor

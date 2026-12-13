@@ -602,9 +602,12 @@ final class TodoParentChildGroupMoveModule {
             stepSize = 0.001
         }
 
-        // 筛选时可能跨过组外的隐藏项。按落点能容纳的根层级平移整组，保留子项间的相对层级。
+        // 同级或回到上一级意味着组内有分支。落点过浅时，逐行限制深度会把同级项变成父子。
+        // 有分支或带隐藏项时按根节点的落差平移整组，其他移动保留原显示缩进。
         let maximumRootLevel = targetInsertIndex == 0 ? 0 : indentLevels[targetInsertIndex - 1] + 1
-        let reduction = selectionManager.hidesCompletedItems ? max(0, rootIndentLevel - maximumRootLevel) : 0
+        let hasSiblings = movingRange.dropFirst().contains { indentLevels[$0] <= indentLevels[$0 - 1] }
+        let alignGroup = hasSiblings || hidden.intersects(integersIn: movingRange)
+        let reduction = alignGroup ? max(0, rootIndentLevel - maximumRootLevel) : 0
         let movedSnapshots = movingSnapshots.enumerated().map { offset, snapshot in
             snapshot.replacing(
                 indentLevel: indentLevels[movingRange.lowerBound + offset] - reduction,

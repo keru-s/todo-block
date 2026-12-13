@@ -540,6 +540,41 @@ final class TodoListActionModuleEditorActionsTests: XCTestCase {
         XCTAssertEqual(rows.map(\.indentLevel), [0, 1, 2, 2])
     }
 
+    func testMoveWhileShowingAllPreservesSiblingsWhenTheLandingIsShallower() {
+        let store = TodoStore.shared
+        let (rows, section) = outline([
+            (0, false), (1, false), (2, false), (3, false), (3, false), (0, false)
+        ], focus: 2)
+        let ids = rows.map(\.id)
+        let module = makeModule(store: store)
+        XCTAssertFalse(selectionManager.hidesCompletedItems)
+        XCTAssertEqual(module.perform(.moveDown), .performed)
+        let moved = store.items(in: section.destination)
+        XCTAssertEqual(moved.map(\.id), [0, 1, 5, 2, 3, 4].map { ids[$0] })
+        XCTAssertEqual(TodoHierarchyBlockEngine.normalizedIndentLevels(in: moved), [0, 1, 0, 1, 2, 2])
+        XCTAssertTrue(selectionManager.deleteItems([ids[3]], store: store))
+        XCTAssertEqual(store.items(in: section.destination).map(\.id), [0, 1, 5, 2, 4].map { ids[$0] })
+        XCTAssertTrue(store.undo())
+        XCTAssertTrue(store.undo())
+        let original = store.items(in: section.destination)
+        XCTAssertEqual(original.map(\.id), ids)
+        XCTAssertEqual(original.map(\.indentLevel), [0, 1, 2, 3, 3, 0])
+        XCTAssertFalse(store.canUndo)
+    }
+
+    func testMoveWhileShowingAllRetainsDisplayIndentForAnUnbranchedGroup() {
+        let store = TodoStore.shared
+        let (rows, section) = outline([
+            (0, false), (1, false), (2, false), (3, false), (0, false)
+        ], focus: 2)
+        let module = makeModule(store: store)
+        XCTAssertEqual(module.perform(.moveDown), .performed)
+        let moved = store.items(in: section.destination)
+        XCTAssertEqual(moved.map(\.id), [0, 1, 4, 2, 3].map { rows[$0].id })
+        XCTAssertEqual(moved.map(\.indentLevel), [0, 1, 0, 2, 3])
+        XCTAssertEqual(TodoHierarchyBlockEngine.block(startingAt: 3, in: moved)?.itemIds, [rows[2].id, rows[3].id])
+    }
+
     func testFilteredMoveToFirstRowKeepsHiddenAndOpenSiblingsAtSameDepth() {
         let store = TodoStore.shared
         let (rows, section) = outline([(0, false), (1, false), (2, true), (2, false)], focus: 1)
