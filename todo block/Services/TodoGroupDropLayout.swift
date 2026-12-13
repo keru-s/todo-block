@@ -18,7 +18,7 @@ struct TodoGroupDropLayout {
     private let targetLevels: [Int]
     private let hidden: IndexSet
     private let destinationCount: Int
-    private let deepestRoot: Int
+    private let depthLimits: [Int]
 
     init?(
         draggedItemId: UUID,
@@ -37,11 +37,16 @@ struct TodoGroupDropLayout {
         let levels = TodoHierarchyBlockEngine.normalizedIndentLevels(in: source)
         sourceLevels = levels
         draggedLevel = levels[draggedIndex]
-        // 所选同级项一起为最深的后代留出空间，否则带子项的一行会被单独推到另一个父项下。
-        let height = blocks.map { block in
-            (levels[block.range].max() ?? block.rootIndentLevel) - block.rootIndentLevel
-        }.max() ?? 0
-        deepestRoot = TodoItem.maxIndentLevel - height
+        // 各组连续落下时，后一个独立组不能比前一组更深。并排的组一起给后代留空间，
+        // 原本更浅的组则从自己的层级开始计算，不能反过来把前一组也拉到顶层。
+        var limits = Array(repeating: TodoItem.maxIndentLevel, count: blocks.count)
+        var first = 0
+        for (index, block) in blocks.enumerated() {
+            if block.rootIndentLevel < blocks[first].rootIndentLevel { first = index }
+            let height = (levels[block.range].max() ?? block.rootIndentLevel) - block.rootIndentLevel
+            limits[first] = min(limits[first], TodoItem.maxIndentLevel - height)
+        }
+        depthLimits = limits
 
         let moving = Set(blocks.flatMap(\.itemIds))
         let remaining = destination.indices.filter { !moving.contains(destination[$0].id) }
@@ -58,25 +63,15 @@ struct TodoGroupDropLayout {
     }
 
     private func movedLevels(delta: Int, maximumRoot: Int) -> [Int] {
-        var limit = min(maximumRoot, deepestRoot)
+        var limit = maximumRoot
         var result: [Int] = []
         result.reserveCapacity(sourceIndices.count)
-        for block in blocks {
-            // 后一个独立选中的组不能成为前一组的后代。
-            let root = min(limit, max(0, block.rootIndentLevel + delta))
+        for (block, depthLimit) in zip(blocks, depthLimits) {
+            let root = min(limit, depthLimit, max(0, block.rootIndentLevel + delta))
             result.append(contentsOf: sourceLevels[block.range].map { root + ($0 - block.rootIndentLevel) })
             limit = root
         }
         return result
-    }
-
-    private func boundary(before index: Int) -> (end: Int, previous: Int?) {
-        let end = remainingIndices.firstIndex { $0 >= index } ?? remainingIndices.count
-        return (end, (0..<end).last { !hidden.contains($0) })
-    }
-
-    func previousVisibleIndent(before index: Int) -> Int? {
-        boundary(before: index).previous.map { targetLevels[$0] }
     }
 
     func position(before insertionIndex: Int, indentLevel: Int) -> Position? {
@@ -89,11 +84,11 @@ struct TodoGroupDropLayout {
             return nil
         }
 
-        let (originalEnd, previous) = boundary(before: index)
-        var end = originalEnd
+        var end = remainingIndices.firstIndex { $0 >= index } ?? remainingIndices.count
+        let previous = (0..<end).last { !hidden.contains($0) }
         let maximum = previous.map { min(TodoItem.maxIndentLevel, targetLevels[$0] + 1) } ?? 0
         let requested = min(max(0, indentLevel), TodoItem.maxIndentLevel)
-        let levels = movedLevels(delta: min(requested, maximum) - draggedLevel, maximumRoot: maximum)
+        let levels = movedLevels(delta: requested - draggedLevel, maximumRoot: maximum)
         guard let first = levels.first, let shallowest = levels.min() else { return nil }
 
         // 必须先移除所有移动组，才知道可见前驱和它后面哪些隐藏分支不能成为父项。

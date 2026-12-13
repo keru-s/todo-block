@@ -773,7 +773,6 @@ final class TodoListActionModuleEditorActionsTests: XCTestCase {
         selectionManager.hidesCompletedItems = true
         let entry = makeModule(store: store).editorEntry
         let preview = try XCTUnwrap(entry.dropLayout(ids[4], destination: section.destination))
-        XCTAssertEqual(preview.previousVisibleIndent(before: 7), 3)
         let position = try XCTUnwrap(preview.position(before: 7, indentLevel: 4))
         XCTAssertEqual(position.indentLevels, [3, 3, 4])
         XCTAssertFalse(store.canUndo)
@@ -832,6 +831,49 @@ final class TodoListActionModuleEditorActionsTests: XCTestCase {
         XCTAssertTrue(store.undo())
         XCTAssertEqual(store.items(in: section.destination).map(\.id), ids)
         XCTAssertEqual(rows.map(\.indentLevel), [0, 2, 2, 1, 1, 2, 2])
+        XCTAssertFalse(store.canUndo)
+    }
+
+    func testCrossDayDropReservesDepthByGroupWhenSelectionStartsAtDifferentLevels() {
+        let store = TodoStore.shared
+        let (source, section) = outline([
+            (0, false), (1, false), (0, false), (1, false), (2, false), (3, false), (4, false)
+        ], focus: 1)
+        let targetDay = date(year: 2026, month: 6, day: 1)
+        let x = store.createItem(title: "X", dayDate: targetDay)
+        let ids = source.map(\.id)
+        store.undoManager.clear()
+        selectionManager.configureSelection(focusedItemId: .some(ids[1]), selectedItemIds: [ids[1], ids[2]])
+        let entry = makeModule(store: store).editorEntry
+        entry.moveDraggedItem(ids[1], .scheduled(date: targetDay), 1, 1)
+        let after = store.items(for: targetDay)
+        XCTAssertEqual(after.map(\.id), [x.id] + ids.dropFirst())
+        XCTAssertEqual(after.map(\.indentLevel), [0, 1, 0, 1, 2, 3, 4])
+        XCTAssertEqual(TodoHierarchyBlockEngine.block(startingAt: 0, in: after)?.itemIds, [x.id, ids[1]])
+        XCTAssertEqual(TodoHierarchyBlockEngine.block(startingAt: 2, in: after)?.itemIds, Array(ids[2...]))
+        XCTAssertTrue(store.undo())
+        XCTAssertEqual(store.items(in: section.destination).map(\.id), ids)
+        XCTAssertEqual(store.items(for: targetDay).map(\.id), [x.id])
+        XCTAssertFalse(store.canUndo)
+    }
+
+    func testSelectedChildHandleCanDropTheWholeGroupUnderASkippedLevelNeighbor() {
+        let store = TodoStore.shared
+        let (source, section) = outline([(0, false), (1, false)], focus: 1)
+        let day = date(year: 2026, month: 6, day: 1)
+        let x = store.createItem(title: "X", dayDate: day)
+        let y = store.createItem(title: "Y", dayDate: day, afterItem: x, indentLevel: 2)
+        let ids = source.map(\.id)
+        store.undoManager.clear()
+        selectionManager.configureSelection(focusedItemId: .some(ids[1]), selectedItemIds: Set(ids))
+        makeModule(store: store).editorEntry.moveDraggedItem(ids[1], .scheduled(date: day), 2, 3)
+        let after = store.items(for: day)
+        XCTAssertEqual(after.map(\.id), [x.id, y.id] + ids)
+        XCTAssertEqual(TodoHierarchyBlockEngine.normalizedIndentLevels(in: after), [0, 1, 2, 3])
+        XCTAssertEqual(TodoHierarchyBlockEngine.block(startingAt: 1, in: after)?.itemIds, [y.id] + ids)
+        XCTAssertTrue(store.undo())
+        XCTAssertEqual(store.items(in: section.destination).map(\.id), ids)
+        XCTAssertEqual(store.items(for: day).map(\.indentLevel), [0, 2])
         XCTAssertFalse(store.canUndo)
     }
 

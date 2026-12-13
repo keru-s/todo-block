@@ -334,6 +334,74 @@ final class TodoEditorRowViewTests: XCTestCase {
         XCTAssertEqual(movedByB, [])
     }
 
+    func testDragDistinguishesAnInvalidSlotFromLeavingTheEditorAndForwardsPointerDepth() throws {
+        let a = TodoItem(title: "A")
+        let h = TodoItem(title: "H", isCompleted: true, indentLevel: 1)
+        let b = TodoItem(title: "B")
+        let items = [a, h, b]
+        let section = TodoEditorSectionSnapshot(
+            section: DaySection(), items: items, selectionManager: SelectionManager()
+        ).hidingCompleted()
+        let layout = try XCTUnwrap(TodoGroupDropLayout(
+            draggedItemId: b.id, selectedItemIds: [], source: items, destination: items, hidingCompleted: true
+        ))
+        var submissions: [TodoGroupDropLayout.Position] = []
+        let entry = makeEntry(
+            dropLayout: { _, _ in layout },
+            moveDraggedItem: { itemId, _, index, level in
+                XCTAssertEqual(itemId, b.id)
+                if let position = layout.position(before: index, indentLevel: level) { submissions.append(position) }
+            }
+        )
+        let controller = TodoEditorViewController()
+        controller.update(sections: [section], emptyTitle: "", editorEntry: entry)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 480, height: 360), styleMask: [], backing: .buffered, defer: false
+        )
+        window.contentView = controller.view
+        controller.view.layoutSubtreeIfNeeded()
+        let group = try XCTUnwrap(firstSubview(of: TodoEditorSectionView.self, in: controller.view))
+        let stack = try XCTUnwrap(firstSubview(of: NSStackView.self, in: group))
+        let rows = stack.arrangedSubviews.compactMap { $0 as? TodoEditorRowView }
+        guard rows.count == 2 else { return XCTFail("应仅显示 A 和 B") }
+        let handle = try XCTUnwrap(firstSubview(of: TodoEditorDragHandleView.self, in: rows[1]))
+        let indicator = try XCTUnwrap(firstSubview(of: TodoEditorDropIndicatorView.self, in: controller.view))
+        let first = rows[0].convert(rows[0].bounds, to: nil)
+        let last = rows[1].convert(rows[1].bounds, to: nil)
+        let grab = handle.convert(NSPoint(x: handle.bounds.midX, y: handle.bounds.midY), to: nil)
+        let aboveA = NSPoint(x: first.minX + 20, y: first.maxY - 4)
+        let belowB = NSPoint(x: last.minX + 20, y: last.minY + 4)
+        let outside = NSPoint(x: -50, y: aboveA.y)
+
+        // 直接离开编辑区时仍回退到最后一个有效落点。
+        handle.mouseDown(with: try mouseEvent(type: .leftMouseDown, location: grab))
+        handle.mouseDragged(with: try mouseEvent(type: .leftMouseDragged, location: aboveA))
+        XCTAssertFalse(indicator.isHidden)
+        handle.mouseUp(with: try mouseEvent(type: .leftMouseUp, location: outside))
+        XCTAssertEqual(submissions.map(\.index), [0])
+
+        // 经过组内明确拒绝的落点后，再离开编辑区不能重放旧位置。
+        submissions.removeAll()
+        handle.mouseDown(with: try mouseEvent(type: .leftMouseDown, location: grab))
+        handle.mouseDragged(with: try mouseEvent(type: .leftMouseDragged, location: aboveA))
+        handle.mouseDragged(with: try mouseEvent(type: .leftMouseDragged, location: belowB))
+        XCTAssertTrue(indicator.isHidden)
+        handle.mouseUp(with: try mouseEvent(type: .leftMouseUp, location: outside))
+        XCTAssertTrue(submissions.isEmpty)
+
+        // A 后有一个隐藏子项。向右请求两级时，预览和提交都采用规则允许的一级，落在 H 前。
+        submissions.removeAll()
+        let deep = NSPoint(x: first.minX + 21 + 2 * TodoDesignTokens.indentWidth, y: last.maxY - 4)
+        handle.mouseDown(with: try mouseEvent(type: .leftMouseDown, location: grab))
+        handle.mouseDragged(with: try mouseEvent(type: .leftMouseDragged, location: deep))
+        XCTAssertFalse(indicator.isHidden)
+        XCTAssertEqual(indicator.convert(indicator.bounds, to: nil).minX,
+                       first.minX + 20 + TodoDesignTokens.indentWidth, accuracy: 1)
+        handle.mouseUp(with: try mouseEvent(type: .leftMouseUp, location: deep))
+        XCTAssertEqual(submissions.map(\.index), [1])
+        XCTAssertEqual(submissions.first?.indentLevels, [1])
+    }
+
     func testControllerAccessChangeInterruptsItemDragAndIgnoresLateEnd() throws {
         let item = TodoItem(title: "权限中断")
         let section = TodoEditorSectionSnapshot(
@@ -1251,6 +1319,7 @@ final class TodoEditorRowViewTests: XCTestCase {
         enterPressed: @escaping (UUID, EnterAction) -> Bool = { _, _ in false },
         deletePressed: @escaping (UUID, TodoTextSelection) -> Bool = { _, _ in false },
         prepareItemDrag: @escaping (UUID) -> Bool = { _ in true },
+        dropLayout: @escaping (UUID, TodoDropDestination) -> TodoGroupDropLayout? = { _, _ in nil },
         toggleCompleted: @escaping (UUID) -> Void = { _ in },
         indent: @escaping (UUID) -> Void = { _ in },
         outdent: @escaping (UUID) -> Void = { _ in },
@@ -1279,7 +1348,7 @@ final class TodoEditorRowViewTests: XCTestCase {
             enterPressed: enterPressed,
             deletePressed: deletePressed,
             prepareItemDrag: prepareItemDrag,
-            dropLayout: { _, _ in nil },
+            dropLayout: dropLayout,
             toggleCompleted: toggleCompleted,
             indent: indent,
             outdent: outdent,

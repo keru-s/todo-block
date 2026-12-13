@@ -16,43 +16,45 @@ final class TodoEditorDropResolverTests: XCTestCase {
             destination: .longTerm(isUrgent: false),
             index: 1,
             x: baseX + 10,
-            baseX: baseX,
-            previousIndentLevel: 0
+            baseX: baseX
         )
         let childDrop = TodoEditorDropResolver.resolvedDrop(
             destination: .longTerm(isUrgent: false),
             index: 1,
             x: baseX + TodoDesignTokens.indentWidth + 4,
-            baseX: baseX,
-            previousIndentLevel: 0
+            baseX: baseX
         )
 
         XCTAssertEqual(rootDrop.indentLevel, 0)
         XCTAssertEqual(childDrop.indentLevel, 1)
     }
 
-    func testHorizontalIndentClampsToPreviousItemPlusOne() {
-        let drop = TodoEditorDropResolver.resolvedDrop(
-            destination: .longTerm(isUrgent: false),
-            index: 1,
-            x: 400,
-            baseX: 0,
-            previousIndentLevel: 1
-        )
-
-        XCTAssertEqual(drop.indentLevel, 2)
+    @MainActor
+    func testDropRuleClampsTheRequestedDepthToThePreviousRowOrRoot() throws {
+        let source = TodoItem(title: "S")
+        let target = [TodoItem(title: "A"), TodoItem(title: "B", indentLevel: 1)]
+        let layout = try XCTUnwrap(TodoGroupDropLayout(
+            draggedItemId: source.id, selectedItemIds: [], source: [source], destination: target, hidingCompleted: false
+        ))
+        for (index, expected) in [(0, 0), (1, 1), (2, 2)] {
+            let drop = TodoEditorDropResolver.resolvedDrop(
+                destination: .longTerm(isUrgent: false), index: index, x: 400, baseX: 0
+            )
+            XCTAssertGreaterThan(drop.indentLevel, expected)
+            XCTAssertEqual(layout.position(before: drop.index, indentLevel: drop.indentLevel)?.indentLevels, [expected])
+        }
     }
 
-    func testTopInsertionAlwaysUsesRootIndent() {
-        let drop = TodoEditorDropResolver.resolvedDrop(
-            destination: .longTerm(isUrgent: false),
-            index: 0,
-            x: 400,
-            baseX: 0,
-            previousIndentLevel: nil
-        )
-
-        XCTAssertEqual(drop.indentLevel, 0)
+    @MainActor
+    func testNoncontiguousSelectionKeepsTheFirstAndLastSiblingsTogetherAtMaximumDepth() throws {
+        let rows = [0, 0, 1, 2, 0].map { TodoItem(title: "来源", indentLevel: $0) }
+        let target = [0, 1, 2, 3].map { TodoItem(title: "目标", indentLevel: $0) }
+        let layout = try XCTUnwrap(TodoGroupDropLayout(
+            draggedItemId: rows[0].id, selectedItemIds: [rows[0].id, rows[2].id, rows[4].id],
+            source: rows, destination: target, hidingCompleted: false
+        ))
+        XCTAssertEqual(layout.sourceIndices, [0, 2, 3, 4])
+        XCTAssertEqual(layout.position(before: 4, indentLevel: 4)?.indentLevels, [3, 3, 4, 3])
     }
 
     @MainActor

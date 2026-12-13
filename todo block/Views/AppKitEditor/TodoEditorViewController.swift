@@ -824,6 +824,11 @@ final class TodoEditorViewController: NSViewController {
                 before: section.sourceIndex(forVisibleIndex: resolved.index),
                 indentLevel: resolved.indentLevel
             ), let root = position.indentLevels.first else {
+                // 离开编辑区可以回退；明确经过不可放置的行则撤回旧落点。
+                activeDrop = nil
+                if let token, continuousInteraction.targetSidebarDestination == nil {
+                    continuousInteraction.invalidateTarget(token: token)
+                }
                 dropIndicatorView.hide()
                 return
             }
@@ -909,18 +914,11 @@ final class TodoEditorViewController: NSViewController {
             }
         }
 
-        let previousIndent: Int?
-        if let layout = dropLayout?.layout {
-            previousIndent = layout.previousVisibleIndent(before: section.sourceIndex(forVisibleIndex: index))
-        } else {
-            previousIndent = index > 0 ? section.items[index - 1].indentLevel : nil
-        }
         return TodoEditorDropResolver.resolvedDrop(
             destination: section.destination,
             index: index,
             x: point.x,
-            baseX: sectionView.contentLeadingX(in: documentView) + 20,
-            previousIndentLevel: previousIndent
+            baseX: sectionView.contentLeadingX(in: documentView) + 20
         )
     }
 
@@ -1037,20 +1035,13 @@ enum TodoEditorDropResolver {
         destination: TodoDropDestination,
         index: Int,
         x: CGFloat,
-        baseX: CGFloat,
-        previousIndentLevel: Int?
+        baseX: CGFloat
     ) -> TodoEditorResolvedDrop {
-        var indentLevel = Int(max(0, x - baseX) / TodoDesignTokens.indentWidth)
-        if let previousIndentLevel {
-            indentLevel = min(indentLevel, previousIndentLevel + 1)
-        } else {
-            indentLevel = 0
-        }
-
-        return TodoEditorResolvedDrop(
+        // 这里只换算手柄横坐标。能放到哪一层取决于全部选中组和移除它们后的目标列表。
+        TodoEditorResolvedDrop(
             destination: destination,
             index: index,
-            indentLevel: min(indentLevel, TodoItem.maxIndentLevel)
+            indentLevel: Int(max(0, x - baseX) / TodoDesignTokens.indentWidth)
         )
     }
 }
