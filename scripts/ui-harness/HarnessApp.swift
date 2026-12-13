@@ -106,6 +106,13 @@ private struct HarnessControls: View {
                     Button("正常窗口") { resize(width: 1230, height: 700) }
                 }
 
+                Menu("导入预览") {
+                    ForEach(ImportPreviewSample.allCases, id: \.self) { sample in
+                        Button(sample.rawValue) { preview(sample) }
+                    }
+                }
+                .fixedSize()
+
                 Text(status).font(.callout).foregroundStyle(.secondary)
                 Divider()
                 let original = store.items(for: samples.initialDay)
@@ -142,6 +149,19 @@ private struct HarnessControls: View {
             NotificationCenter.default.post(name: .NSCalendarDayChanged, object: nil)
         }
         status = notify ? "已发送跨日通知" : "仅切换样例日期"
+    }
+
+    private func preview(_ sample: ImportPreviewSample) {
+        do {
+            let plan = try sample.plan()
+            status = "预览样例 · \(sample.rawValue)"
+            TodoBackupImportPreviewPresenter.present(plan: plan) {
+                status = "已收到确认，未写入数据"
+                TodoBackupImportPreviewPresenter.dismiss()
+            }
+        } catch {
+            status = error.localizedDescription
+        }
     }
 
     private func failSave() {

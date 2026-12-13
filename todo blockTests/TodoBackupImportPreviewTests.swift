@@ -11,6 +11,29 @@ import XCTest
 @MainActor
 final class TodoBackupImportPreviewTests: XCTestCase {
 
+    func testComparisonUsesLocalDatesWithoutChangingRawValuesOrTitles() {
+        let date = Date(timeIntervalSince1970: 1_787_000_000)
+        let iso = date.formatted(.iso8601)
+        for name in ["创建时间", "更新时间"] {
+            let time = TodoBackupFieldDifference(fieldName: name, localValue: iso, importedValue: "未知")
+            XCTAssertEqual(time.displayValue(time.localValue), date.formatted(date: .numeric, time: .standard))
+            XCTAssertEqual(time.localValue, iso)
+            XCTAssertEqual(time.displayValue(time.importedValue), "未知")
+        }
+        let title = TodoBackupFieldDifference(fieldName: "标题", localValue: iso, importedValue: "scheduled")
+        XCTAssertEqual(title.displayValue(title.localValue), iso)
+        XCTAssertEqual(title.displayValue(title.importedValue), "scheduled")
+        XCTAssertEqual(title.displayValue(""), "（空）")
+    }
+
+    func testComparisonLabelsKnownContainersAndKeepsUnknownValues() {
+        let field = TodoBackupFieldDifference(fieldName: "容器", localValue: "scheduled", importedValue: "longTermNonUrgent")
+        XCTAssertEqual(field.displayValue(field.localValue), "日程")
+        XCTAssertEqual(field.displayValue(field.importedValue), "长期 · 重要")
+        XCTAssertEqual(field.displayValue("longTermUrgent"), "长期 · 紧急")
+        XCTAssertEqual(field.displayValue("future"), "future")
+    }
+
     func testPreviewClassifiesMerge() throws {
         let date = TodoBackupCalendarDate(year: 2026, month: 8, day: 26)
         let baseTime = Date(timeIntervalSince1970: 1_787_000_000)
