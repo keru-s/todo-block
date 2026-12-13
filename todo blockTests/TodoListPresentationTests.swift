@@ -1,8 +1,49 @@
+import AppKit
 import XCTest
 @testable import todo_block
 
 @MainActor
 final class TodoListPresentationTests: XCTestCase {
+    func testDayChangeWakeAndClockNotificationsRefreshTheMainWindowWithoutEdits() throws {
+        let notifications = NotificationCenter()
+        let workspace = NotificationCenter()
+        let calendar = Calendar.current
+        var now = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 30, hour: 12)))
+        let day = MainWindowDay(now: { now }, notifications: notifications, workspaceNotifications: workspace)
+        let changes: [(NotificationCenter, Notification.Name)] = [
+            (notifications, .NSCalendarDayChanged),
+            (workspace, NSWorkspace.didWakeNotification),
+            (notifications, .NSSystemClockDidChange),
+            (notifications, .NSSystemTimeZoneDidChange),
+            (notifications, NSApplication.didBecomeActiveNotification)
+        ]
+
+        for (center, name) in changes {
+            now = try XCTUnwrap(calendar.date(byAdding: .day, value: 1, to: now))
+            let expected = calendar.startOfDay(for: now)
+            center.post(name: name, object: nil)
+            let deadline = Date.now.addingTimeInterval(1)
+            while day.date != expected, Date.now < deadline {
+                RunLoop.main.run(until: Date.now.addingTimeInterval(0.01))
+            }
+            XCTAssertEqual(day.date, expected, name.rawValue)
+            let month: SidebarDestination = name == .NSCalendarDayChanged
+                ? .month(year: 2026, month: 12) : .month(year: 2027, month: 1)
+            XCTAssertEqual(day.month, month, name.rawValue)
+        }
+    }
+
+    func testTodayReadsTheCurrentMonthEvenBeforeTheWakeNotification() throws {
+        let calendar = Calendar.current
+        var now = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 31, hour: 23)))
+        let day = MainWindowDay(now: { now }, notifications: NotificationCenter(), workspaceNotifications: NotificationCenter())
+        now = try XCTUnwrap(calendar.date(byAdding: .hour, value: 2, to: now))
+        XCTAssertEqual(day.month, .month(year: 2026, month: 12))
+        XCTAssertEqual(day.refresh(), .month(year: 2027, month: 1))
+        XCTAssertEqual(day.date, calendar.startOfDay(for: now))
+        XCTAssertEqual(SidebarMonths(sections: [], currentMonth: day.month).destinations, [.month(year: 2027, month: 1)])
+    }
+
     func testMonthGridUsesExistingDestinationsAndKeepsCurrentMonthUnmarkedWhenEmpty() throws {
         let now = SidebarDestination.month(year: 2026, month: 12)
         let days = try [(2026, 8, 1), (2023, 2, 2), (2026, 8, 15), (2023, 10, 3)].map { year, month, day in

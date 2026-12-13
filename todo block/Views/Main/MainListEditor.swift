@@ -8,6 +8,7 @@ struct MainListEditor<Trailing: View>: View {
     let isActiveContext: Bool
     @ViewBuilder let trailing: Trailing
     @AppStorage("showsCompletedInMainWindow") private var showsCompleted = true
+    @Environment(MainWindowDay.self) private var day: MainWindowDay?
 
     var body: some View {
         let presented = showsCompleted ? sections : sections.map { $0.hidingCompleted() }
@@ -17,7 +18,8 @@ struct MainListEditor<Trailing: View>: View {
             sections: presented,
             emptyTitle: emptyTitle,
             editorEntry: participation.editorEntry,
-            revealRequest: participation.visibleHistoryRevealRequest
+            revealRequest: participation.visibleHistoryRevealRequest,
+            referenceDay: day?.date ?? .now
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .overlay(alignment: .bottom) {

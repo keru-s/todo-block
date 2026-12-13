@@ -13,17 +13,19 @@ struct ContentView: View {
         .shared
     }
 
-    @State private var selectedDestination: SidebarDestination = .month(
-        year: Calendar.current.component(.year, from: Date()),
-        month: Calendar.current.component(.month, from: Date())
-    )
-    @State private var lastMonthDestination: SidebarDestination = .month(
-        year: Calendar.current.component(.year, from: Date()),
-        month: Calendar.current.component(.month, from: Date())
-    )
+    @State private var day: MainWindowDay
+    @State private var selectedDestination: SidebarDestination
+    @State private var lastMonthDestination: SidebarDestination
 
     @State private var injectionHook = Date()
     @AppStorage(TodoAppearance.preferenceKey) private var appearance = TodoAppearance.system
+
+    init(now: @escaping () -> Date = { .now }) {
+        let day = MainWindowDay(now: now)
+        _day = State(initialValue: day)
+        _selectedDestination = State(initialValue: day.month)
+        _lastMonthDestination = State(initialValue: day.month)
+    }
 
     var body: some View {
         NavigationSplitView {
@@ -47,6 +49,7 @@ struct ContentView: View {
             .frame(minHeight: 0, maxHeight: .infinity)
             .background(TodoDesignTokens.windowBackground.ignoresSafeArea())
         }
+        .environment(day)
         .toolbar(removing: .title)
         .frame(minWidth: 600, minHeight: 400)
         .coordinateSpace(name: "main-window")
@@ -55,6 +58,7 @@ struct ContentView: View {
             NSApp.appearance = mode.appearance
         }
         .onAppear {
+            day.refresh()
             if let request = historyPresentation.revealRequest {
                 selectedDestination = request.destination
             }

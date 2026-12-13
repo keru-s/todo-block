@@ -15,6 +15,7 @@ final class TodoEditorViewController: NSViewController {
     private let dropIndicatorView = TodoEditorDropIndicatorView()
 
     private var renderedSections: [TodoEditorSectionSnapshot] = []
+    private var renderedDay: Date?
     private var renderedEmptyTitle: String = ""
     private var editorEntry: TodoEditorEntry = .readOnly
     private var renderedEditorAccess: TodoEditorAccess = .readOnly
@@ -88,7 +89,8 @@ final class TodoEditorViewController: NSViewController {
         sections: [TodoEditorSectionSnapshot],
         emptyTitle: String,
         editorEntry: TodoEditorEntry,
-        revealRequest: TodoHistoryRevealRequest? = nil
+        revealRequest: TodoHistoryRevealRequest? = nil,
+        referenceDay: Date = .now
     ) {
         loadViewIfNeeded()
         let coordinatedEditorEntry = editorEntry.withBeforeExplicitAction { [weak self] in
@@ -98,6 +100,7 @@ final class TodoEditorViewController: NSViewController {
         let contentChanged = sections != renderedSections
             || emptyTitle != renderedEmptyTitle
             || accessChanged
+        let day = Calendar.current.startOfDay(for: referenceDay)
 
         if accessChanged {
             interruptContinuousInteractionBeforeExplicitAction()
@@ -113,8 +116,14 @@ final class TodoEditorViewController: NSViewController {
         bindEditorEntry(coordinatedEditorEntry)
 
         if contentChanged {
-            rebuildContent(sections: sections, emptyTitle: emptyTitle)
+            rebuildContent(sections: sections, emptyTitle: emptyTitle, referenceDay: day)
+        } else if day != renderedDay {
+            // 跨日不会改变待办快照。只刷新日期标题，保留行内组词、选区和拖动现场。
+            for section in sectionViewsById.values {
+                section.refreshDateHeading(referenceDay: day)
+            }
         }
+        renderedDay = day
 
         if let revealRequest,
            revealRequest.id != lastRevealRequestId,
@@ -186,7 +195,7 @@ final class TodoEditorViewController: NSViewController {
         emptyLabel.maximumNumberOfLines = 0
     }
 
-    private func rebuildContent(sections: [TodoEditorSectionSnapshot], emptyTitle: String) {
+    private func rebuildContent(sections: [TodoEditorSectionSnapshot], emptyTitle: String, referenceDay: Date) {
         if sections.isEmpty {
             removeSections(except: [])
             emptyLabel.stringValue = emptyTitle
@@ -214,7 +223,7 @@ final class TodoEditorViewController: NSViewController {
             sectionView.configureRow = { [weak self] rowView in
                 self?.configureCallbacks(for: rowView)
             }
-            sectionView.apply(snapshot: section)
+            sectionView.apply(snapshot: section, referenceDay: referenceDay)
             moveArrangedSubview(sectionView, to: offset)
             if sectionWidthConstraintsById[section.id] == nil {
                 let constraint = sectionView.widthAnchor.constraint(equalTo: stackView.widthAnchor)

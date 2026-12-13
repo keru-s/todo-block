@@ -1125,6 +1125,37 @@ final class TodoEditorRowViewTests: XCTestCase {
         XCTAssertEqual(row.bounds.height - row.convert(check.bounds, from: check).midY, height / 2, accuracy: 1)
     }
 
+    func testSameSnapshotRollsOverAtNewYearWithoutReapplyingRows() throws {
+        let calendar = Calendar.current
+        let initial = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 31, hour: 23)))
+        let day = DaySection(date: initial)
+        let section = TodoEditorSectionSnapshot(
+            section: day, items: [TodoItem(title: "校对", dayDate: day.date)], selectionManager: SelectionManager()
+        )
+        let controller = TodoEditorViewController()
+        let entry = makeEntry()
+        func show(_ date: Date) {
+            controller.update(sections: [section], emptyTitle: "", editorEntry: entry, referenceDay: date)
+        }
+        show(initial)
+        let header = try XCTUnwrap(firstSubview(of: TodoEditorSectionHeader.self, in: controller.view))
+        let editor = try XCTUnwrap(firstSubview(of: TodoEditorTextView.self, in: controller.view))
+        XCTAssertEqual(header.titleButton.title, "今天")
+        editor.string = "尚未提交"
+        editor.setSelectedRange(NSRange(location: 1, length: 2))
+
+        show(try XCTUnwrap(calendar.date(byAdding: .hour, value: 2, to: initial)))
+        XCTAssertEqual(header.titleButton.title, "昨天")
+        show(try XCTUnwrap(calendar.date(byAdding: .day, value: 2, to: initial)))
+        XCTAssertEqual(header.titleButton.title, "12 月 31 日")
+        show(initial)
+        XCTAssertEqual(header.titleButton.title, "今天")
+        XCTAssertTrue(firstSubview(of: TodoEditorTextView.self, in: controller.view) === editor)
+        XCTAssertEqual(editor.string, "尚未提交")
+        XCTAssertEqual(editor.selectedRange(), NSRange(location: 1, length: 2))
+        XCTAssertTrue(header.titleButton.isEnabled)
+    }
+
     func testNarrowHeaderKeepsTheDateVisibleNextToALongCustomTitle() throws {
         let day = DaySection(date: .now, title: String(repeating: "很长的分组名称", count: 10))
         let snapshot = TodoEditorSectionSnapshot(

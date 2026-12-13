@@ -50,6 +50,7 @@ struct SidebarWaterlight: View {
 struct SidebarCalendar: View {
     let year: Int
     let month: Int
+    let referenceDay: Date
     let markedDates: [Date]
     let isActive: Bool
     private let calendar = Calendar.current
@@ -62,8 +63,8 @@ struct SidebarCalendar: View {
                 calendar.isDate(date, equalTo: start, toGranularity: .month)
                     ? calendar.component(.day, from: date) : nil
             })
-            let today = calendar.isDate(.now, equalTo: start, toGranularity: .month)
-                ? calendar.component(.day, from: .now) : nil
+            let today = calendar.isDate(referenceDay, equalTo: start, toGranularity: .month)
+                ? calendar.component(.day, from: referenceDay) : nil
             let weekdays = calendar.veryShortStandaloneWeekdaySymbols
             Grid(horizontalSpacing: 0, verticalSpacing: 4) {
                 GridRow {

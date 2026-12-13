@@ -14,6 +14,7 @@ struct TodoListView: View {
     var isActiveContext: Bool = true
 
     @State private var participation: TodoListParticipationModule
+    @Environment(MainWindowDay.self) private var day: MainWindowDay?
     @AppStorage("addTodayMode") private var addTodayModeRaw: String = TodoTodayAdditionMode.carryOver.rawValue
 
     private var addTodayMode: TodoTodayAdditionMode {
@@ -97,7 +98,10 @@ struct TodoListView: View {
     }
 
     private func executeAddToday() {
-        participation.performDirectAction { $0.addToday(mode: addTodayMode) }
+        participation.performDirectAction { actions in
+            day?.refresh()
+            actions.addToday(mode: addTodayMode)
+        }
     }
 }
 

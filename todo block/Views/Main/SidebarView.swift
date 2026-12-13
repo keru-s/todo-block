@@ -11,19 +11,12 @@ import SwiftUI
 
 struct SidebarView: View {
     @Query(sort: \DaySection.date, order: .reverse) private var allSections: [DaySection]
+    @Environment(MainWindowDay.self) private var day
 
     @Binding var selectedDestination: SidebarDestination
     @State private var dragSession = TodoEditorDragSession.shared
     @State private var isChoosingMonth = false
     @State private var pickerYear: Int?
-
-    private var currentMonth: SidebarDestination {
-        let now = Date.now
-        return .month(
-            year: Calendar.current.component(.year, from: now),
-            month: Calendar.current.component(.month, from: now)
-        )
-    }
 
     init(selectedDestination: Binding<SidebarDestination>) {
         self._selectedDestination = selectedDestination
@@ -36,7 +29,7 @@ struct SidebarView: View {
 
     var body: some View {
         let store = TodoStore.shared
-        let today = currentMonth
+        let today = day.month
         let calendarMonth = selectedDestination == .longTerm ? today : selectedDestination
         let index = SidebarMonths(sections: allSections, currentMonth: today)
         let showsMonths = isChoosingMonth || dragSession.isDragging
@@ -51,13 +44,13 @@ struct SidebarView: View {
         )) {
             Section {
                 Button {
-                    select(today)
+                    select(day.refresh())
                 } label: {
                     SidebarRow(
                         symbol: "sun.max",
                         title: "今天",
                         isSelected: selectedDestination == today,
-                        count: store.todayItems().count { !$0.isCompleted }
+                        count: store.items(for: day.date).count { !$0.isCompleted }
                     )
                 }
                 .buttonStyle(.plain)
@@ -109,6 +102,7 @@ struct SidebarView: View {
                             VStack(spacing: 0) {
                                 SidebarCalendar(
                                     year: year, month: month,
+                                    referenceDay: day.date,
                                     markedDates: allSections.map(\.date),
                                     isActive: selectedDestination != .longTerm
                                 )
@@ -443,5 +437,6 @@ final class SidebarDropFrameView: NSView {
             )
         )
     )
+    .environment(MainWindowDay())
     .modelContainer(container)
 }

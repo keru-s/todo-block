@@ -42,7 +42,7 @@ final class TodoEditorSectionHeader: NSStackView {
         nil
     }
 
-    func apply(_ snapshot: TodoEditorSectionSnapshot) {
+    func apply(_ snapshot: TodoEditorSectionSnapshot, referenceDay: Date = .now) {
         let titleSize: NSFont.TextStyle
         switch snapshot.destination {
         case .longTerm(let isUrgent):
@@ -57,7 +57,7 @@ final class TodoEditorSectionHeader: NSStackView {
             symbol.isHidden = true
         }
 
-        let heading = snapshot.heading
+        let heading = snapshot.heading(relativeTo: referenceDay)
         let size = NSFont.preferredFont(forTextStyle: titleSize).pointSize
         titleButton.attributedTitle = NSAttributedString(string: heading.title, attributes: [
             .font: NSFont.systemFont(ofSize: size, weight: .semibold),
@@ -108,7 +108,7 @@ private final class SectionTitleButton: NSButton {
 }
 
 private extension TodoEditorSectionSnapshot {
-    var heading: (title: String, detail: String) {
+    func heading(relativeTo referenceDay: Date) -> (title: String, detail: String) {
         guard let date = editableDate else { return (title, subtitle) }
         let calendar = Calendar.current
         let month = calendar.component(.month, from: date)
@@ -119,8 +119,11 @@ private extension TodoEditorSectionSnapshot {
         let weekday = date.formatted(.dateTime.weekday(.abbreviated).locale(Locale(identifier: "zh_CN")))
         let detail = "\(dateText) \(weekday)"
         guard title == defaultTitle else { return (title, detail) }
-        if calendar.isDateInToday(date) { return ("今天", detail) }
-        if calendar.isDateInYesterday(date) { return ("昨天", detail) }
+        if calendar.isDate(date, inSameDayAs: referenceDay) { return ("今天", detail) }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: referenceDay),
+           calendar.isDate(date, inSameDayAs: yesterday) {
+            return ("昨天", detail)
+        }
         return (dateText, weekday)
     }
 }

@@ -85,6 +85,13 @@ private struct HarnessControls: View {
                         .help("按 ⇧⌘D 在编辑中发送跨日通知")
                     Button("无通知跨日") { advanceDay(notify: false) }
                         .disabled(advanced)
+                    Button("模拟唤醒") {
+                        advanceDay(notify: false)
+                        NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didWakeNotification, object: nil)
+                        status = "已发送唤醒通知"
+                    }
+                    .keyboardShortcut("l", modifiers: [.command, .shift])
+                    .help("按 ⇧⌘L 在编辑中跨日并模拟唤醒")
                 }
                 HStack {
                     Button("模拟保存失败", action: failSave)

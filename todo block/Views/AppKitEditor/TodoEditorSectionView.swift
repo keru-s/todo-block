@@ -89,12 +89,17 @@ final class TodoEditorSectionView: NSView {
         }
     }
 
-    func apply(snapshot: TodoEditorSectionSnapshot) {
+    func refreshDateHeading(referenceDay: Date) {
+        guard let snapshot, snapshot.editableDate != nil else { return }
+        header.apply(snapshot, referenceDay: referenceDay)
+    }
+
+    func apply(snapshot: TodoEditorSectionSnapshot, referenceDay: Date = .now) {
         self.snapshot = snapshot
 
         titleButton.isEnabled = snapshot.editableDate != nil
             && editorEntry.access.isEditable && !snapshot.allItems.isEmpty
-        header.apply(snapshot)
+        header.apply(snapshot, referenceDay: referenceDay)
         titleButton.toolTip = if !editorEntry.access.isEditable {
             "只读列表"
         } else if snapshot.editableDate != nil && snapshot.allItems.isEmpty {
