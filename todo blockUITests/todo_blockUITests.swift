@@ -5,7 +5,6 @@
 //  Created by 宋科儒 on 2026/1/17.
 //
 
-import AppKit
 import XCTest
 
 final class todo_blockUITests: XCTestCase {
@@ -71,32 +70,10 @@ final class todo_blockUITests: XCTestCase {
     private func filteredOutline(_ markdown: String) throws -> (XCUIApplication, XCUIElementQuery) {
         continueAfterFailure = false
         let app = try makeIsolatedTodoApp(arguments: ["-showsCompletedInMainWindow", "NO"])
+        app.launchEnvironment["TODO_UI_TEST_OUTLINE"] = markdown
         app.launch()
-        let window = app.todoMainWindow()
-        XCTAssertTrue(window.waitForExistence(timeout: 10))
-        let titles = window.descendants(matching: .textView).matching(identifier: "todo-title")
-        XCTAssertEqual(titles.count, 0)
-
-        // 通过应用的清单粘贴入口准备层级和勾选状态，只在剪贴板仍属于本次测试时恢复。
-        let board = NSPasteboard.general
-        let saved = (board.pasteboardItems ?? []).map { item in
-            let copy = NSPasteboardItem()
-            for type in item.types {
-                if let data = item.data(forType: type) { copy.setData(data, forType: type) }
-            }
-            return copy
-        }
-        board.clearContents()
-        XCTAssertTrue(board.setString(markdown, forType: .string))
-        let change = board.changeCount
-        defer {
-            if board.changeCount == change {
-                board.clearContents()
-                if !saved.isEmpty { board.writeObjects(saved) }
-            }
-        }
-        app.typeKey("v", modifierFlags: .command)
-        XCTAssertTrue(titles.firstMatch.waitForExistence(timeout: 5))
+        let titles = app.todoMainWindow().descendants(matching: .textView).matching(identifier: "todo-title")
+        XCTAssertTrue(titles.firstMatch.waitForExistence(timeout: 10))
         return (app, titles)
     }
 

@@ -19,26 +19,39 @@ extension TodoStore {
         let arguments = ProcessInfo.processInfo.arguments
         guard arguments.contains("-UITestInMemoryStore"),
               validTodoItems.isEmpty, validDaySections.isEmpty,
-              let modelContext
+              let modelContext,
+              modelContext.container.configurations.allSatisfy(\.isStoredInMemoryOnly)
         else { return }
 
-        let fixture: (sectionTitle: String?, titles: [String])
+        var sectionTitle: String?
+        let entries: [MarkdownTodoEntry]
         if arguments.contains("-UITestSeedContent") {
-            fixture = ("守卫分组", ["守卫待办"])
+            sectionTitle = "守卫分组"
+            entries = [MarkdownTodoEntry(title: "守卫待办", isCompleted: false, indentLevel: 0)]
         } else if arguments.contains("-UITestSeedCopyMarkdown") {
-            fixture = (nil, ["Alpha", "Beta", "Gamma"])
+            entries = ["Alpha", "Beta", "Gamma"].map {
+                MarkdownTodoEntry(title: $0, isCompleted: false, indentLevel: 0)
+            }
         } else {
+            #if DEBUG
+            // 用清单描述层级和勾选状态，避免测试准备依赖剪贴板或窗口焦点。
+            guard let outline = ProcessInfo.processInfo.environment["TODO_UI_TEST_OUTLINE"] else { return }
+            entries = MarkdownTodoCodec.decode(outline)
+            guard !entries.isEmpty else { return }
+            #else
             return
+            #endif
         }
 
         let today = Calendar.current.startOfDay(for: .now)
         let (section, _) = ensureSectionMaterialized(for: today)
-        if let title = fixture.sectionTitle {
-            section.title = title
-        }
+        if let sectionTitle { section.title = sectionTitle }
 
-        for (index, title) in fixture.titles.enumerated() {
-            let item = TodoItem(title: title, sortOrder: Double(index + 1), dayDate: today)
+        for (index, entry) in entries.enumerated() {
+            let item = TodoItem(
+                title: entry.title, isCompleted: entry.isCompleted, indentLevel: entry.indentLevel,
+                sortOrder: Double(index + 1), dayDate: today
+            )
             todoItemsCache[item.id] = item
             modelContext.insert(item)
         }
