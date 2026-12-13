@@ -8,34 +8,46 @@
 import XCTest
 
 final class todo_blockUITests: XCTestCase {
-
-    override func setUpWithError() throws {
-        // Put setup code here. This method is called before the invocation of each test method in the class.
-
-        // In UI tests it is usually best to stop immediately when a failure occurs.
-        continueAfterFailure = false
-
-        // In UI tests it’s important to set the initial state - such as interface orientation - required for your tests before they run. The setUp method is a good place to do this.
-    }
-
-    override func tearDownWithError() throws {
-        // Put teardown code here. This method is called after the invocation of each test method in the class.
-    }
-
     @MainActor
-    func testExample() throws {
-        // UI tests must launch the application that they test.
-        let app = XCUIApplication()
+    func testFilteredTabCannotMakeHiddenSecondLevelItemAParent() throws {
+        continueAfterFailure = false
+        // 启动参数仅对本进程生效，不改用户的显示偏好。
+        let app = try makeIsolatedTodoApp(arguments: ["-showsCompletedInMainWindow", "NO", "-UITestSeedCopyMarkdown"])
         app.launch()
 
-        // Use XCTAssert and related functions to verify your tests produce the correct results.
+        let titles = app.todoMainWindow().descendants(matching: .textView).matching(identifier: "todo-title")
+        func row(_ title: String) -> XCUIElement {
+            titles.matching(NSPredicate(format: "value == %@", title)).firstMatch
+        }
+        let alpha = row("Alpha")
+        let beta = row("Beta")
+        let gamma = row("Gamma")
+        XCTAssertTrue(gamma.waitForExistence(timeout: 10))
+
+        beta.click()
+        app.typeKey(.tab, modifierFlags: [])
+        XCTAssertGreaterThan(beta.frame.minX, alpha.frame.minX)
+        app.typeKey(.return, modifierFlags: .command)
+        XCTAssertTrue(beta.waitForNonExistence(timeout: 3))
+
+        gamma.click()
+        app.typeKey(.tab, modifierFlags: [])
+        let secondLevel = gamma.frame.minX
+        XCTAssertGreaterThan(secondLevel, alpha.frame.minX)
+        app.typeKey(.tab, modifierFlags: [])
+        XCTAssertFalse(beta.exists)
+        XCTAssertEqual(gamma.frame.minX, secondLevel, accuracy: 1)
+
+        app.typeKey("z", modifierFlags: .command)
+        XCTAssertEqual(gamma.frame.minX, alpha.frame.minX, accuracy: 1)
+        XCTAssertFalse(beta.exists)
     }
 
     @MainActor
     func testLaunchPerformance() throws {
-        // This measures how long it takes to launch your application.
+        let app = try makeIsolatedTodoApp()
         measure(metrics: [XCTApplicationLaunchMetric()]) {
-            XCUIApplication().launch()
+            app.launch()
         }
     }
 }

@@ -40,7 +40,7 @@ id -Gn "$(whoami)" | grep -o _developer
 ./scripts/run-ui-tests.sh BackupMenuUITests/testImportBackupOpensPanelAndCancelKeepsStateUnchanged
 ```
 
-可传入多个类名或测试方法。上面两组用例都会以 `-UITestInMemoryStore` 启动。备份用例额外用 `-UITestRecoveryState` 指定测试恢复目录。无参数会运行整个 UI 测试 target，其中默认启动和性能用例没有指定内存库。要保留当前输入法，在类名之前加 `--keep-input-source`。
+可传入多个类名或测试方法。无参数会运行整个 UI 测试 target。所有用例均使用 `-UITestInMemoryStore` 和 `-UITestRecoveryState` 隔离待办库与恢复点。启动性能用例衡量空内存库的启动耗时。要保留当前输入法，在类名之前加 `--keep-input-source`。
 
 复制用例从内存库加载测试待办，实际执行多选和 Cmd+C。运行这些用例时会清空并使用系统剪贴板。
 

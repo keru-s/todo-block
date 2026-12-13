@@ -18,8 +18,8 @@ final class CopyMarkdownFeedbackLoopUITests: XCTestCase {
     /// 惰性创建以便在 setUp 的跳过检查之后才实例化。
     private lazy var app: XCUIApplication = {
         let app = XCUIApplication()
-        // -UITestInMemoryStore：内存容器，不读写用户真实数据。
-        app.launchArguments = ["-UITestSeedCopyMarkdown", "-UITestInMemoryStore"]
+        // 内存容器与导入恢复目录分别隔离。
+        app.launchArguments = ["-UITestRecoveryState", "none", "-UITestSeedCopyMarkdown", "-UITestInMemoryStore"]
         return app
     }()
 
@@ -134,7 +134,7 @@ final class CopyMarkdownFeedbackLoopUITests: XCTestCase {
 
     @MainActor
     private func seededTitles() -> XCUIElementQuery {
-        let titles = mainWindow().descendants(matching: .textView)
+        let titles = app.todoMainWindow().descendants(matching: .textView)
             .matching(identifier: "todo-title")
 
         XCTAssertTrue(titles.element(boundBy: 2).waitForExistence(timeout: 5))
@@ -146,45 +146,8 @@ final class CopyMarkdownFeedbackLoopUITests: XCTestCase {
     }
 
     @MainActor
-    private func mainWindow() -> XCUIElement {
-        var window = app.windows["待办"].exists
-            ? app.windows["待办"]
-            : app.windows.firstMatch
-        if window.waitForExistence(timeout: 10) == false {
-            // 兜底：XCUITest 以后台方式启动 app，SwiftUI Window scene 偶发不创建
-            // 主窗口。注意「窗口」菜单里没有 reopen 项（实测该菜单只有系统窗口
-            // 管理项，SwiftUI 不为 Window scene 注册菜单项），所以通过
-            // LaunchServices 对运行中的 app 重发 reopen（等价于点击 Dock 图标），
-            // SwiftUI 会响应 reopen 呈现主窗口。
-            reopenApp()
-            window = app.windows["待办"].exists
-                ? app.windows["待办"]
-                : app.windows.firstMatch
-        }
-        if window.waitForExistence(timeout: 8) == false {
-            reopenApp()
-            window = app.windows["待办"].exists
-                ? app.windows["待办"]
-                : app.windows.firstMatch
-        }
-        XCTAssertTrue(window.waitForExistence(timeout: 5), "主窗口未出现")
-        return window
-    }
-
-    /// 对运行中的被测 app 重发 reopen 事件（不重启、不重传启动参数）。
-    @MainActor
-    private func reopenApp() {
-        guard let url = NSWorkspace.shared.urlForApplication(
-            withBundleIdentifier: "com.insight.to-do-block"
-        ) else { return }
-        let configuration = NSWorkspace.OpenConfiguration()
-        configuration.activates = true
-        NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, _ in }
-    }
-
-    @MainActor
     private func selectionCountBadge(_ title: String) -> XCUIElement {
-        mainWindow().staticTexts[title]
+        app.todoMainWindow().staticTexts[title]
     }
 
     // MARK: - 场景 3 诊断：读取「复制」菜单项 enabled 状态

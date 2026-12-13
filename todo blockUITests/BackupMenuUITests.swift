@@ -225,7 +225,7 @@ final class BackupMenuUITests: XCTestCase {
         seedContent = true
         launchApp()
 
-        let window = mainWindow()
+        let window = app.todoMainWindow()
         let titles = window.descendants(matching: .textView)
             .matching(identifier: "todo-title")
         XCTAssertTrue(titles.element(boundBy: 0).waitForExistence(timeout: 5), "播种的守卫待办未出现")
@@ -295,7 +295,7 @@ final class BackupMenuUITests: XCTestCase {
         app.launch()
         // 主窗口出现意味着 ContentView.onAppear 已执行，
         // TodoBackupRecoveryCoordinator.hasRecoveryPoint 已按恢复点状态刷新。
-        if mainWindow().waitForExistence(timeout: 10) == false {
+        if app.todoMainWindow().waitForExistence(timeout: 10) == false {
             // 诊断打进断言消息（print 在 runner 日志里不保证可见）：
             // app 进程状态、窗口列表、菜单栏内容——区分「进程没起来」
             // 「起来了但无窗口」「有窗口但标题不符」三种失败形态。
@@ -312,42 +312,6 @@ final class BackupMenuUITests: XCTestCase {
                     + "menuBarItems=\(menuBarTitles)"
             )
         }
-    }
-
-    @MainActor
-    private func mainWindow() -> XCUIElement {
-        var window = app.windows["待办"].exists
-            ? app.windows["待办"]
-            : app.windows.firstMatch
-        if window.waitForExistence(timeout: 10) == false {
-            // 兜底：XCUITest 以后台方式启动 app，SwiftUI Window scene 偶发不创建
-            // 主窗口。注意「窗口」菜单里没有 reopen 项（实测该菜单只有系统窗口
-            // 管理项，SwiftUI 不为 Window scene 注册菜单项），所以通过
-            // LaunchServices 对运行中的 app 重发 reopen（等价于点击 Dock 图标），
-            // SwiftUI 会响应 reopen 呈现主窗口。
-            reopenApp()
-            window = app.windows["待办"].exists
-                ? app.windows["待办"]
-                : app.windows.firstMatch
-        }
-        if window.waitForExistence(timeout: 8) == false {
-            reopenApp()
-            window = app.windows["待办"].exists
-                ? app.windows["待办"]
-                : app.windows.firstMatch
-        }
-        return window
-    }
-
-    /// 对运行中的被测 app 重发 reopen 事件（不重启、不重传启动参数）。
-    @MainActor
-    private func reopenApp() {
-        guard let url = NSWorkspace.shared.urlForApplication(
-            withBundleIdentifier: "com.insight.to-do-block"
-        ) else { return }
-        let configuration = NSWorkspace.OpenConfiguration()
-        configuration.activates = true
-        NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, _ in }
     }
 
     // MARK: - 菜单交互
