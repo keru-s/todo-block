@@ -59,6 +59,23 @@ final class TodoEditorDropResolverTests: XCTestCase {
     }
 
     @MainActor
+    func testChildHandleStopsOneLevelPastTheVisiblePredecessor() throws {
+        let source = [0, 1].map { TodoItem(title: "来源", indentLevel: $0) }
+        for previousIndent in [1, 2] {
+            let target = [0, previousIndent].map { TodoItem(title: "目标", indentLevel: $0) }
+            let layout = try XCTUnwrap(TodoGroupDropLayout(
+                draggedItemId: source[1].id, selectedItemIds: Set(source.map(\.id)),
+                source: source.map(TodoItemSnapshot.init), destination: target.map(TodoItemSnapshot.init),
+                hidingCompleted: false
+            ))
+            for requested in 3...4 {
+                let position = try XCTUnwrap(layout.position(before: 2, indentLevel: requested))
+                XCTAssertEqual(position.indentLevels, [previousIndent, previousIndent + 1])
+            }
+        }
+    }
+
+    @MainActor
     func testDraggingByAChildAtTheDepthLimitKeepsOtherRootsIndependent() throws {
         let source = [0, 1, 2, 3, 4, 0].map { TodoItem(title: "来源", indentLevel: $0) }
         let target = [0, 1, 2].map { TodoItem(title: "目标", indentLevel: $0) }
@@ -70,6 +87,31 @@ final class TodoEditorDropResolverTests: XCTestCase {
         for requested in 2...4 {
             let position = try XCTUnwrap(layout.position(before: 3, indentLevel: requested))
             XCTAssertEqual(position.indentLevels, [1, 2, 3, 4, 0])
+        }
+    }
+
+    @MainActor
+    func testMixedDepthDropDistinguishesAHiddenObstacleFromAVisibleBoundary() throws {
+        let source = [0, 1, 2, 0].map { TodoItem(title: "来源", indentLevel: $0) }
+        let target = [
+            TodoItem(title: "A"), TodoItem(title: "Y", indentLevel: 1),
+            TodoItem(title: "H", isCompleted: true, indentLevel: 1)
+        ]
+        for filtered in [false, true] {
+            let layout = try XCTUnwrap(TodoGroupDropLayout(
+                draggedItemId: source[2].id, selectedItemIds: [source[2].id, source[3].id],
+                source: source.map(TodoItemSnapshot.init), destination: target.map(TodoItemSnapshot.init),
+                hidingCompleted: filtered
+            ))
+            // 指针都在 Y 下方。放在 H 前会让浅层项接管 H，放在 H 后则会让深层项成为 H 的子项。
+            switch layout.decision(before: filtered ? 3 : 2, indentLevel: 2) {
+            case .blockedByHiddenChild: XCTAssertTrue(filtered)
+            case .unavailable: XCTAssertFalse(filtered)
+            case .place: XCTFail("不能改变未移动分支的归属")
+            }
+            let allowed = try XCTUnwrap(layout.position(before: 3, indentLevel: 1))
+            XCTAssertEqual(allowed.index, 3)
+            XCTAssertEqual(allowed.indentLevels, [1, 0])
         }
     }
 

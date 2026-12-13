@@ -390,7 +390,7 @@ final class TodoEditorRowViewTests: XCTestCase {
         handle.mouseUp(with: try mouseEvent(type: .leftMouseUp, location: outside))
         XCTAssertTrue(submissions.isEmpty)
 
-        // A 后有一个隐藏子项。向右请求两级时，预览和提交都采用规则允许的一级，落在 H 前。
+        // A 后有一个隐藏子项。向右请求两级时，预览和提交都只缩进一级，不越过 H。
         submissions.removeAll()
         let deep = NSPoint(x: first.minX + 21 + 2 * TodoDesignTokens.indentWidth, y: last.maxY - 4)
         handle.mouseDown(with: try mouseEvent(type: .leftMouseDown, location: grab))
@@ -399,7 +399,7 @@ final class TodoEditorRowViewTests: XCTestCase {
         XCTAssertEqual(indicator.convert(indicator.bounds, to: nil).minX,
                        first.minX + 20 + TodoDesignTokens.indentWidth, accuracy: 1)
         handle.mouseUp(with: try mouseEvent(type: .leftMouseUp, location: deep))
-        XCTAssertEqual(submissions.map(\.index), [1])
+        XCTAssertEqual(submissions.map(\.index), [2])
         XCTAssertEqual(submissions.first?.indentLevels, [1])
     }
 

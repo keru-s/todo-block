@@ -903,6 +903,37 @@ final class TodoListActionModuleEditorActionsTests: XCTestCase {
         XCTAssertFalse(store.canUndo)
     }
 
+    func testOvershootingASingleDropKeepsHiddenSiblingOrderAndRawIndentAcrossDays() throws {
+        let store = TodoStore.shared
+        let (source, section) = outline([(0, false)], focus: 0)
+        let day = date(year: 2026, month: 6, day: 1)
+        let a = store.createItem(title: "A", dayDate: day)
+        let h = store.createItem(title: "H", isCompleted: true, dayDate: day, afterItem: a, indentLevel: 2)
+        let original = TodoItemSnapshot(from: h)
+        let target = TodoDropDestination.scheduled(date: day)
+        let b = source[0]
+        store.undoManager.clear()
+        selectionManager.hidesCompletedItems = true
+        let entry = makeModule(store: store).editorEntry
+        let layout = try XCTUnwrap(entry.dropLayout(b.id, destination: target))
+        for requested in 1...4 {
+            let position = try XCTUnwrap(layout.position(before: 2, indentLevel: requested))
+            XCTAssertEqual(position.index, 2)
+            XCTAssertEqual(position.indentLevels, [1])
+        }
+
+        entry.moveDraggedItem(b.id, target, 2, 2)
+        let after = store.items(for: day)
+        XCTAssertEqual(after.map(\.id), [a.id, h.id, b.id])
+        XCTAssertEqual(TodoHierarchyBlockEngine.normalizedIndentLevels(in: after), [0, 1, 1])
+        XCTAssertTrue(original.matchesUserState(of: h))
+        XCTAssertEqual(selectionManager.visibleItems(in: after).map(\.id), [a.id, b.id])
+        XCTAssertTrue(store.undo())
+        XCTAssertEqual(store.items(in: section.destination).map(\.id), [b.id])
+        XCTAssertEqual(store.items(for: day).map(\.indentLevel), [0, 2])
+        XCTAssertFalse(store.canUndo)
+    }
+
     func testMixedSelectionCrossDayDropFindsLegalPositionAfterHiddenChild() throws {
         let store = TodoStore.shared
         let (source, section) = outline([(0, false), (1, false), (2, false), (0, false)], focus: 2)

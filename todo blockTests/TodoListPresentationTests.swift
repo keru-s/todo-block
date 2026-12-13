@@ -78,9 +78,12 @@ final class TodoListPresentationTests: XCTestCase {
         XCTAssertEqual(filtered.hidingCompleted(), filtered)
 
         let (gap, layout) = try filteredDropTarget([(0, false), (2, true), (0, false)])
-        let position = try XCTUnwrap(layout.position(before: gap.sourceIndex(forVisibleIndex: 1), indentLevel: 2))
-        XCTAssertEqual(position.index, 1)
-        XCTAssertEqual(position.indentLevels, [1])
+        // 指针超出可达缩进时，隐藏的同级项仍排在新项前面。
+        for request in 1...4 {
+            let position = try XCTUnwrap(layout.position(before: gap.sourceIndex(forVisibleIndex: 1), indentLevel: request))
+            XCTAssertEqual(position.index, 2)
+            XCTAssertEqual(position.indentLevels, [1])
+        }
     }
 
     func testFilteredInsertionKeepsTheVisibleParentAcrossAHiddenBranch() throws {
