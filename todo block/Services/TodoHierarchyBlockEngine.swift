@@ -205,22 +205,22 @@ enum TodoHierarchyBlockEngine {
         rootedAt rootIds: Set<UUID>,
         in items: [TodoItem]
     ) -> [TodoHierarchyBlock] {
-        selectedBlocks(rootedAt: rootIds, itemIds: items.map(\.id), indentLevels: normalizedIndentLevels(in: items))
+        selectedBlocks(rootedAt: rootIds, rows: items.map { ($0.id, $0.indentLevel) }).blocks
     }
 
     static func selectedBlocks(
         rootedAt rootIds: Set<UUID>,
-        itemIds: [UUID],
-        indentLevels: [Int]
-    ) -> [TodoHierarchyBlock] {
+        rows: [(id: UUID, indentLevel: Int)]
+    ) -> (blocks: [TodoHierarchyBlock], levels: [Int]) {
+        let levels = normalizedIndentLevels(rows.map(\.indentLevel), baseIndentLevel: 0)
         var blocks: [TodoHierarchyBlock] = []
-        for (index, id) in itemIds.enumerated()
-        where index >= (blocks.last?.range.upperBound ?? 0) && rootIds.contains(id) {
-            let range = blockRange(startingAt: index, indentLevels: indentLevels)
+        for (index, row) in rows.enumerated()
+        where index >= (blocks.last?.range.upperBound ?? 0) && rootIds.contains(row.id) {
+            let range = blockRange(startingAt: index, indentLevels: levels)
             blocks.append(TodoHierarchyBlock(
-                range: range, itemIds: Array(itemIds[range]), rootIndentLevel: indentLevels[index]
+                range: range, itemIds: rows[range].map(\.id), rootIndentLevel: levels[index]
             ))
         }
-        return blocks
+        return (blocks, levels)
     }
 }

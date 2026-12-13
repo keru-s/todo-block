@@ -25,8 +25,8 @@ final class TodoEditorDropResolverTests: XCTestCase {
             baseX: baseX
         )
 
-        XCTAssertEqual(rootDrop.indentLevel, 0)
-        XCTAssertEqual(childDrop.indentLevel, 1)
+        XCTAssertEqual(rootDrop.requestedIndentLevel, 0)
+        XCTAssertEqual(childDrop.requestedIndentLevel, 1)
     }
 
     @MainActor
@@ -41,8 +41,8 @@ final class TodoEditorDropResolverTests: XCTestCase {
             let drop = TodoEditorDropResolver.resolvedDrop(
                 destination: .longTerm(isUrgent: false), index: index, x: 400, baseX: 0
             )
-            XCTAssertGreaterThan(drop.indentLevel, expected)
-            XCTAssertEqual(layout.position(before: drop.index, indentLevel: drop.indentLevel)?.indentLevels, [expected])
+            XCTAssertGreaterThan(drop.requestedIndentLevel, expected)
+            XCTAssertEqual(layout.position(before: drop.index, indentLevel: drop.requestedIndentLevel)?.indentLevels, [expected])
         }
     }
 
@@ -56,6 +56,37 @@ final class TodoEditorDropResolverTests: XCTestCase {
         ))
         XCTAssertEqual(layout.sourceIndices, [0, 2, 3, 4])
         XCTAssertEqual(layout.position(before: 4, indentLevel: 4)?.indentLevels, [3, 3, 4, 3])
+    }
+
+    @MainActor
+    func testDraggingByAChildAtTheDepthLimitKeepsOtherRootsIndependent() throws {
+        let source = [0, 1, 2, 3, 4, 0].map { TodoItem(title: "来源", indentLevel: $0) }
+        let target = [0, 1, 2].map { TodoItem(title: "目标", indentLevel: $0) }
+        let layout = try XCTUnwrap(TodoGroupDropLayout(
+            draggedItemId: source[2].id, selectedItemIds: [source[1].id, source[2].id, source[5].id],
+            source: source.map(TodoItemSnapshot.init), destination: target.map(TodoItemSnapshot.init),
+            hidingCompleted: false
+        ))
+        for requested in 2...4 {
+            let position = try XCTUnwrap(layout.position(before: 3, indentLevel: requested))
+            XCTAssertEqual(position.indentLevels, [1, 2, 3, 4, 0])
+        }
+    }
+
+    @MainActor
+    func testHiddenChildCannotBlockADeeperBranchInTheSameDrag() throws {
+        let source = [0, 1, 0, 1, 2, 3, 4].map { TodoItem(title: "来源", indentLevel: $0) }
+        let target = [TodoItem(title: "X"), TodoItem(title: "H", isCompleted: true, indentLevel: 1)]
+        let layout = try XCTUnwrap(TodoGroupDropLayout(
+            draggedItemId: source[1].id, selectedItemIds: [source[1].id, source[2].id],
+            source: source.map(TodoItemSnapshot.init), destination: target.map(TodoItemSnapshot.init),
+            hidingCompleted: true
+        ))
+        for requested in 1...4 {
+            let position = try XCTUnwrap(layout.position(before: 2, indentLevel: requested))
+            XCTAssertEqual(position.index, 2)
+            XCTAssertEqual(position.indentLevels, [1, 0, 1, 2, 3, 4])
+        }
     }
 
     @MainActor

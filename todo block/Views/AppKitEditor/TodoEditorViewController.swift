@@ -22,7 +22,7 @@ final class TodoEditorViewController: NSViewController {
     private var sectionViewsById: [UUID: TodoEditorSectionView] = [:]
     private var sectionWidthConstraintsById: [UUID: NSLayoutConstraint] = [:]
     private var emptyLabelWidthConstraint: NSLayoutConstraint?
-    private var activeDrop: TodoEditorResolvedDrop?
+    private var activeDrop: TodoEditorDropRequest?
     private var dropLayout: (destination: TodoDropDestination, layout: TodoGroupDropLayout)?
     private var lastRevealRequestId: UUID?
     private var dragSelectionSectionId: UUID?
@@ -335,13 +335,7 @@ final class TodoEditorViewController: NSViewController {
         // 侧栏目标优先于编辑区落点；编辑区外松开时回退到过程里保存的
         // 最后有效落点。提交前先使 token 失效，避免同步刷新产生迟到回调。
         let sidebarDestination = dragSession.hoveredSidebarDestination
-        let resolvedDrop = activeDrop ?? continuousInteraction.lastValidDrop.map {
-            TodoEditorResolvedDrop(
-                destination: $0.destination,
-                index: $0.index,
-                indentLevel: $0.indentLevel
-            )
-        }
+        let resolvedDrop = activeDrop ?? continuousInteraction.lastValidDrop
         let targetSection = resolvedDrop.flatMap { drop in
             renderedSections.first { $0.destination.normalized == drop.destination.normalized }
         }
@@ -354,7 +348,7 @@ final class TodoEditorViewController: NSViewController {
                 itemId,
                 resolvedDrop.destination,
                 targetSection.sourceIndex(forVisibleIndex: resolvedDrop.index),
-                resolvedDrop.indentLevel
+                resolvedDrop.requestedIndentLevel
             )
         }
     }
@@ -818,11 +812,11 @@ final class TodoEditorViewController: NSViewController {
             sectionView: sectionView
         )
         activeDrop = resolved
-        var indicatorIndent = resolved.indentLevel
+        var indicatorIndent = resolved.requestedIndentLevel
         if let layout = dropLayout?.layout {
             guard let position = layout.position(
                 before: section.sourceIndex(forVisibleIndex: resolved.index),
-                indentLevel: resolved.indentLevel
+                indentLevel: resolved.requestedIndentLevel
             ), let root = position.indentLevels.first else {
                 // 离开编辑区可以回退；明确经过不可放置的行则撤回旧落点。
                 activeDrop = nil
@@ -847,11 +841,7 @@ final class TodoEditorViewController: NSViewController {
                 itemId: itemId,
                 location: windowLocation,
                 targetItemId: dropTargetItemId(for: resolved, section: section),
-                validDrop: TodoEditorContinuousDropLocation(
-                    destination: resolved.destination,
-                    index: resolved.index,
-                    indentLevel: resolved.indentLevel
-                )
+                validDrop: resolved
             )
         }
 
@@ -868,7 +858,7 @@ final class TodoEditorViewController: NSViewController {
     }
 
     private func dropTargetItemId(
-        for drop: TodoEditorResolvedDrop,
+        for drop: TodoEditorDropRequest,
         section: TodoEditorSectionSnapshot
     ) -> UUID? {
         guard section.items.isEmpty == false else { return section.id }
@@ -899,9 +889,9 @@ final class TodoEditorViewController: NSViewController {
         point: CGPoint,
         itemFrames: [UUID: CGRect],
         sectionView: TodoEditorSectionView
-    ) -> TodoEditorResolvedDrop {
+    ) -> TodoEditorDropRequest {
         guard section.items.isEmpty == false else {
-            return TodoEditorResolvedDrop(destination: section.destination, index: 0, indentLevel: 0)
+            return TodoEditorDropRequest(destination: section.destination, index: 0, requestedIndentLevel: 0)
         }
 
         var index = section.items.count
@@ -923,7 +913,7 @@ final class TodoEditorViewController: NSViewController {
     }
 
     private func indicatorY(
-        for drop: TodoEditorResolvedDrop,
+        for drop: TodoEditorDropRequest,
         section: TodoEditorSectionSnapshot,
         itemFrames: [UUID: CGRect],
         sectionView: TodoEditorSectionView
@@ -1024,24 +1014,18 @@ final class TodoEditorViewController: NSViewController {
     }
 }
 
-struct TodoEditorResolvedDrop: Equatable {
-    let destination: TodoDropDestination
-    let index: Int
-    let indentLevel: Int
-}
-
 enum TodoEditorDropResolver {
     static func resolvedDrop(
         destination: TodoDropDestination,
         index: Int,
         x: CGFloat,
         baseX: CGFloat
-    ) -> TodoEditorResolvedDrop {
+    ) -> TodoEditorDropRequest {
         // 这里只换算手柄横坐标。能放到哪一层取决于全部选中组和移除它们后的目标列表。
-        TodoEditorResolvedDrop(
+        TodoEditorDropRequest(
             destination: destination,
             index: index,
-            indentLevel: Int(max(0, x - baseX) / TodoDesignTokens.indentWidth)
+            requestedIndentLevel: Int(max(0, x - baseX) / TodoDesignTokens.indentWidth)
         )
     }
 }
