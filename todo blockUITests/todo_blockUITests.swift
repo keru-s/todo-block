@@ -5,6 +5,7 @@
 //  Created by 宋科儒 on 2026/1/17.
 //
 
+import AppKit
 import XCTest
 
 final class todo_blockUITests: XCTestCase {
@@ -64,6 +65,94 @@ final class todo_blockUITests: XCTestCase {
         app.typeKey("z", modifierFlags: .command)
         XCTAssertEqual(gamma.frame.minX, alpha.frame.minX, accuracy: 1)
         XCTAssertFalse(beta.exists)
+    }
+
+    @MainActor
+    private func filteredOutline(_ markdown: String) throws -> (XCUIApplication, XCUIElementQuery) {
+        continueAfterFailure = false
+        let app = try makeIsolatedTodoApp(arguments: ["-showsCompletedInMainWindow", "NO"])
+        app.launch()
+        let window = app.todoMainWindow()
+        XCTAssertTrue(window.waitForExistence(timeout: 10))
+        let titles = window.descendants(matching: .textView).matching(identifier: "todo-title")
+        XCTAssertEqual(titles.count, 0)
+
+        // 通过应用的清单粘贴入口准备层级和勾选状态，只在剪贴板仍属于本次测试时恢复。
+        let board = NSPasteboard.general
+        let saved = (board.pasteboardItems ?? []).map { item in
+            let copy = NSPasteboardItem()
+            for type in item.types {
+                if let data = item.data(forType: type) { copy.setData(data, forType: type) }
+            }
+            return copy
+        }
+        board.clearContents()
+        XCTAssertTrue(board.setString(markdown, forType: .string))
+        let change = board.changeCount
+        defer {
+            if board.changeCount == change {
+                board.clearContents()
+                if !saved.isEmpty { board.writeObjects(saved) }
+            }
+        }
+        app.typeKey("v", modifierFlags: .command)
+        XCTAssertTrue(titles.firstMatch.waitForExistence(timeout: 5))
+        return (app, titles)
+    }
+
+    @MainActor
+    func testFilteredGroupMovingDownKeepsVisibleSiblingsIndependent() throws {
+        let (app, titles) = try filteredOutline("""
+            - [ ] A
+              - [ ] B
+                - [ ] C
+                  - [ ] D
+                  - [ ] E
+                - [x] H
+            - [ ] F
+            """)
+        func row(_ title: String) -> XCUIElement {
+            titles.matching(NSPredicate(format: "value == %@", title)).firstMatch
+        }
+        let c = row("C"), d = row("D"), e = row("E")
+        XCTAssertEqual(titles.count, 6)
+        let original = c.frame.origin
+        c.click()
+        app.typeKey(.downArrow, modifierFlags: .command)
+        XCTAssertGreaterThan(c.frame.minY, row("F").frame.minY)
+        XCTAssertEqual(d.frame.minX, e.frame.minX, accuracy: 1)
+        d.click()
+        app.typeKey(.return, modifierFlags: .command)
+        XCTAssertTrue(d.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(e.exists, "勾选 D 不应连带隐藏同级的 E")
+        app.typeKey("z", modifierFlags: .command)
+        XCTAssertTrue(d.waitForExistence(timeout: 3))
+        app.typeKey("z", modifierFlags: .command)
+        XCTAssertEqual(c.frame.minX, original.x, accuracy: 1)
+        XCTAssertEqual(c.frame.minY, original.y, accuracy: 1)
+
+        c.click()
+        let menu = app.menuBars.menuBarItems["排序"]
+        menu.click()
+        let down = menu.menuItems["下移当前待办"]
+        XCTAssertTrue(down.waitForExistence(timeout: 3))
+        XCTAssertTrue(down.isEnabled)
+        down.click()
+        XCTAssertEqual(c.frame.minX, row("B").frame.minX, accuracy: 1)
+        XCTAssertGreaterThan(c.frame.minY, row("F").frame.minY)
+        d.click()
+        app.typeKey(.downArrow, modifierFlags: .command)
+        XCTAssertGreaterThan(d.frame.minY, e.frame.minY)
+        app.typeKey("z", modifierFlags: .command)
+        XCTAssertLessThan(d.frame.minY, e.frame.minY)
+        d.click()
+        app.typeKey("a", modifierFlags: .command)
+        app.typeKey(.delete, modifierFlags: [])
+        app.typeKey(.delete, modifierFlags: [])
+        XCTAssertFalse(d.exists)
+        XCTAssertTrue(e.exists)
+        XCTAssertEqual(titles.count, 5)
+        XCTAssertFalse(row("H").exists)
     }
 
     @MainActor

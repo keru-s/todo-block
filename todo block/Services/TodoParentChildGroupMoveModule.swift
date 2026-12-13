@@ -602,9 +602,9 @@ final class TodoParentChildGroupMoveModule {
             stepSize = 0.001
         }
 
-        // 移到较浅的位置时整组平移，避免子项间的同级关系变成父子关系。
+        // 筛选时可能跨过组外的隐藏项。按落点能容纳的根层级平移整组，保留子项间的相对层级。
         let maximumRootLevel = targetInsertIndex == 0 ? 0 : indentLevels[targetInsertIndex - 1] + 1
-        let reduction = hidden.intersects(integersIn: movingRange) ? max(0, rootIndentLevel - maximumRootLevel) : 0
+        let reduction = selectionManager.hidesCompletedItems ? max(0, rootIndentLevel - maximumRootLevel) : 0
         let movedSnapshots = movingSnapshots.enumerated().map { offset, snapshot in
             snapshot.replacing(
                 indentLevel: indentLevels[movingRange.lowerBound + offset] - reduction,

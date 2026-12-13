@@ -471,6 +471,75 @@ final class TodoListActionModuleEditorActionsTests: XCTestCase {
         XCTAssertEqual(TodoHierarchyBlockEngine.block(startingAt: 0, in: moved)?.itemIds, [rows[0].id, rows[3].id])
     }
 
+    func testFilteredMovePastHiddenSiblingKeepsChildrenIndependentUnderShallowerParent() {
+        let store = TodoStore.shared
+        // A > B > C > (D, E)，C 的同级 H 隐藏，下一组是顶层 F。
+        let (rows, section) = outline([
+            (0, false), (1, false), (2, false), (3, false), (3, false), (2, true), (0, false)
+        ], focus: 2, title: "C")
+        let ids = rows.map(\.id)
+        let original = rows.map(TodoItemSnapshot.init)
+        let module = makeModule(store: store)
+        selectionManager.hidesCompletedItems = true
+        func items() -> [TodoItem] { store.items(in: section.destination) }
+        func assertMovedGroup() {
+            let moved = items()
+            XCTAssertEqual(moved.map(\.id), [0, 1, 5, 6, 2, 3, 4].map { ids[$0] })
+            XCTAssertEqual(moved.map(\.indentLevel), [0, 1, 2, 0, 1, 2, 2])
+            XCTAssertEqual(TodoHierarchyBlockEngine.normalizedIndentLevels(in: moved), [0, 1, 2, 0, 1, 2, 2])
+            XCTAssertEqual(TodoHierarchyBlockEngine.block(startingAt: 4, in: moved)?.itemIds, Array(ids[2...4]))
+            XCTAssertEqual(TodoHierarchyBlockEngine.block(startingAt: 5, in: moved)?.itemIds, [ids[3]])
+            XCTAssertTrue(original[5].matchesUserState(of: rows[5]))
+        }
+
+        XCTAssertEqual(module.keyboardMoveAvailability(itemId: ids[2], direction: .down), .available)
+        XCTAssertEqual(module.perform(.moveDown, invocation: .keyboardShortcut), .performed)
+        assertMovedGroup()
+        XCTAssertTrue(store.undo())
+        XCTAssertEqual(items().map(\.id), ids)
+        XCTAssertTrue(zip(original, items()).allSatisfy { $0.matchesUserState(of: $1) })
+        XCTAssertFalse(store.canUndo)
+        XCTAssertEqual(selectionManager.focusedItemId, ids[2])
+        XCTAssertEqual(module.commandAvailability(.moveDown), .available)
+        XCTAssertEqual(module.perform(.moveDown), .performed)
+        assertMovedGroup()
+
+        selectionManager.restore(TodoSelectionState(focusing: ids[3]))
+        module.editorEntry.toggleCompleted(ids[3])
+        XCTAssertTrue(rows[3].isCompleted)
+        XCTAssertFalse(rows[4].isCompleted)
+        XCTAssertTrue(store.undo())
+
+        XCTAssertTrue(selectionManager.deleteItems([ids[3]], store: store))
+        XCTAssertEqual(items().map(\.id), [0, 1, 5, 6, 2, 4].map { ids[$0] })
+        XCTAssertTrue(store.undo())
+
+        XCTAssertEqual(module.perform(.moveDown), .performed)
+        XCTAssertEqual(items().map(\.id), [0, 1, 5, 6, 2, 4, 3].map { ids[$0] })
+        XCTAssertTrue(store.undo())
+        assertMovedGroup()
+        XCTAssertTrue(store.undo())
+        XCTAssertEqual(items().map(\.id), ids)
+        XCTAssertFalse(store.canUndo)
+        XCTAssertTrue(store.redo())
+        assertMovedGroup()
+    }
+
+    func testFilteredMoveToFirstRowKeepsTwoVisibleChildrenAtTheSameDepth() {
+        let store = TodoStore.shared
+        let (rows, section) = outline([
+            (0, false), (1, false), (2, false), (2, false)
+        ], focus: 1, kind: .longTermImportant)
+        selectionManager.hidesCompletedItems = true
+        makeModule(store: store).editorEntry.moveItemByKeyboard(rows[1].id, .up)
+        let moved = store.items(in: section.destination)
+        XCTAssertEqual(moved.map(\.id), [1, 2, 3, 0].map { rows[$0].id })
+        XCTAssertEqual(moved.map(\.indentLevel), [0, 1, 1, 0])
+        XCTAssertEqual(TodoHierarchyBlockEngine.block(startingAt: 1, in: moved)?.itemIds, [rows[2].id])
+        XCTAssertTrue(store.undo())
+        XCTAssertEqual(rows.map(\.indentLevel), [0, 1, 2, 2])
+    }
+
     func testFilteredMoveToFirstRowKeepsHiddenAndOpenSiblingsAtSameDepth() {
         let store = TodoStore.shared
         let (rows, section) = outline([(0, false), (1, false), (2, true), (2, false)], focus: 1)
