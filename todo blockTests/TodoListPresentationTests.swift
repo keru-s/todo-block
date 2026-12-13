@@ -70,28 +70,30 @@ final class TodoListPresentationTests: XCTestCase {
         XCTAssertEqual(filtered.id, section.id)
     }
 
-    func testFilterAndDropUseEffectiveHierarchyWithoutRewritingSkippedLevels() {
+    func testFilterAndDropUseEffectiveHierarchyWithoutRewritingSkippedLevels() throws {
         let section = snapshot([(0, false), (2, true), (2, false), (0, true)])
         let filtered = section.hidingCompleted()
         XCTAssertEqual(filtered.items.map(\.title), ["0", "1", "2"])
         XCTAssertEqual(filtered.allItems.map(\.indentLevel), [0, 2, 2, 0])
         XCTAssertEqual(filtered.hidingCompleted(), filtered)
 
-        let gap = snapshot([(0, false), (2, true), (0, false)]).hidingCompleted()
-        XCTAssertEqual(gap.insertionIndex(forVisibleIndex: 1, indentLevel: 2), 1)
+        let (gap, layout) = try filteredDropTarget([(0, false), (2, true), (0, false)])
+        let position = try XCTUnwrap(layout.position(before: gap.sourceIndex(forVisibleIndex: 1), indentLevel: 2))
+        XCTAssertEqual(position.index, 1)
+        XCTAssertEqual(position.indentLevels, [1])
     }
 
-    func testFilteredInsertionKeepsTheVisibleParentAcrossAHiddenBranch() {
-        let section = snapshot([(0, false), (1, true), (0, true), (1, true), (0, false), (0, true)])
-        let filtered = section.hidingCompleted()
+    func testFilteredInsertionKeepsTheVisibleParentAcrossAHiddenBranch() throws {
+        let rows = [(0, false), (1, true), (0, true), (1, true), (0, false), (0, true)]
+        let (filtered, layout) = try filteredDropTarget(rows)
         XCTAssertEqual(filtered.items.map(\.title), ["0", "4"])
-        XCTAssertEqual(filtered.insertionIndex(forVisibleIndex: 0, indentLevel: 0), 0)
-        XCTAssertEqual(filtered.insertionIndex(forVisibleIndex: 1, indentLevel: 0), 4)
-        XCTAssertEqual(filtered.insertionIndex(forVisibleIndex: 1, indentLevel: 1), 2)
-        XCTAssertEqual(filtered.insertionIndex(forVisibleIndex: 2, indentLevel: 1), 5)
-        XCTAssertEqual(filtered.insertionIndex(forVisibleIndex: 2, indentLevel: 0), 6)
+        for (index, level, expected) in [(0, 0, 0), (1, 0, 4), (1, 1, 2), (2, 1, 5), (2, 0, 6)] {
+            let before = filtered.sourceIndex(forVisibleIndex: index)
+            XCTAssertEqual(layout.position(before: before, indentLevel: level)?.index, expected)
+        }
+        let section = snapshot(rows)
         for index in 0...section.items.count {
-            XCTAssertEqual(section.insertionIndex(forVisibleIndex: index, indentLevel: 1), index)
+            XCTAssertEqual(section.sourceIndex(forVisibleIndex: index), index)
         }
     }
 
@@ -122,10 +124,23 @@ final class TodoListPresentationTests: XCTestCase {
         XCTAssertNil(cleared.lastSelectedId)
     }
 
-    private func snapshot(_ rows: [(Int, Bool)]) -> TodoEditorSectionSnapshot {
-        let items = rows.enumerated().map { index, row in
+    private func filteredDropTarget(_ rows: [(Int, Bool)]) throws -> (TodoEditorSectionSnapshot, TodoGroupDropLayout) {
+        let target = items(rows)
+        let source = TodoItem(title: "移入")
+        let layout = try XCTUnwrap(TodoGroupDropLayout(
+            draggedItemId: source.id, selectedItemIds: [], source: [source], destination: target, hidingCompleted: true
+        ))
+        let section = TodoEditorSectionSnapshot(section: DaySection(), items: target, selectionManager: SelectionManager())
+        return (section.hidingCompleted(), layout)
+    }
+
+    private func items(_ rows: [(Int, Bool)]) -> [TodoItem] {
+        rows.enumerated().map { index, row in
             TodoItem(title: String(index), isCompleted: row.1, indentLevel: row.0)
         }
-        return TodoEditorSectionSnapshot(section: DaySection(), items: items, selectionManager: SelectionManager())
+    }
+
+    private func snapshot(_ rows: [(Int, Bool)]) -> TodoEditorSectionSnapshot {
+        TodoEditorSectionSnapshot(section: DaySection(), items: items(rows), selectionManager: SelectionManager())
     }
 }

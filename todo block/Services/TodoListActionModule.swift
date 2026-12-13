@@ -180,6 +180,9 @@ final class TodoListActionModule {
                 }
                 return true
             },
+            dropLayout: { [self] itemId, destination in
+                parentChildGroupMoveModule.dropLayout(draggedItemId: itemId, destination: destination)
+            },
             toggleCompleted: { [self] itemId in
                 guard claimCurrentList() else { return }
                 _ = toggleCompleted(itemId: itemId)

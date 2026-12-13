@@ -1279,6 +1279,7 @@ final class TodoEditorRowViewTests: XCTestCase {
             enterPressed: enterPressed,
             deletePressed: deletePressed,
             prepareItemDrag: prepareItemDrag,
+            dropLayout: { _, _ in nil },
             toggleCompleted: toggleCompleted,
             indent: indent,
             outdent: outdent,

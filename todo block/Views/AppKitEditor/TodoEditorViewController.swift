@@ -23,6 +23,7 @@ final class TodoEditorViewController: NSViewController {
     private var sectionWidthConstraintsById: [UUID: NSLayoutConstraint] = [:]
     private var emptyLabelWidthConstraint: NSLayoutConstraint?
     private var activeDrop: TodoEditorResolvedDrop?
+    private var dropLayout: (destination: TodoDropDestination, layout: TodoGroupDropLayout)?
     private var lastRevealRequestId: UUID?
     private var dragSelectionSectionId: UUID?
     private var lastSelectionDragWindowLocation: NSPoint?
@@ -106,6 +107,7 @@ final class TodoEditorViewController: NSViewController {
             interruptContinuousInteractionBeforeExplicitAction()
         }
         if contentChanged {
+            dropLayout = nil
             renderedSections = sections
             renderedEmptyTitle = emptyTitle
             renderedEditorAccess = editorEntry.access
@@ -351,7 +353,7 @@ final class TodoEditorViewController: NSViewController {
             interactionEditorEntry.moveDraggedItem(
                 itemId,
                 resolvedDrop.destination,
-                targetSection.insertionIndex(forVisibleIndex: resolvedDrop.index, indentLevel: resolvedDrop.indentLevel),
+                targetSection.sourceIndex(forVisibleIndex: resolvedDrop.index),
                 resolvedDrop.indentLevel
             )
         }
@@ -637,6 +639,7 @@ final class TodoEditorViewController: NSViewController {
             kind: .itemDrag
         ) else { return }
         stopItemAutoscroll()
+        dropLayout = nil
         activeDrop = nil
         dropIndicatorView.hide()
         dragSession.end()
@@ -655,6 +658,7 @@ final class TodoEditorViewController: NSViewController {
               )
         else { return }
         stopItemAutoscroll()
+        dropLayout = nil
         activeDrop = nil
         dropIndicatorView.hide()
         dragSession.end()
@@ -799,6 +803,13 @@ final class TodoEditorViewController: NSViewController {
             return
         }
 
+        // 同一目标列表内移动鼠标时复用纯值布局，松手时操作模块基于最新数据重新核对。
+        if dropLayout?.destination != section.destination,
+           let itemId = continuousInteraction.activeState?.itemId {
+            dropLayout = itemDragEditorEntry?.dropLayout(itemId, destination: section.destination).map {
+                (section.destination, $0)
+            }
+        }
         let frames = sectionView.itemFrames(in: documentView)
         let resolved = resolveDrop(
             in: section,
@@ -807,6 +818,17 @@ final class TodoEditorViewController: NSViewController {
             sectionView: sectionView
         )
         activeDrop = resolved
+        var indicatorIndent = resolved.indentLevel
+        if let layout = dropLayout?.layout {
+            guard let position = layout.position(
+                before: section.sourceIndex(forVisibleIndex: resolved.index),
+                indentLevel: resolved.indentLevel
+            ), let root = position.indentLevels.first else {
+                dropIndicatorView.hide()
+                return
+            }
+            indicatorIndent = root
+        }
 
         if let token,
            let itemId = continuousInteraction.activeState?.itemId,
@@ -832,7 +854,7 @@ final class TodoEditorViewController: NSViewController {
             dropIndicatorView.show(
                 x: sectionView.indicatorLeadingX(in: documentView),
                 y: indicatorY,
-                indentLevel: resolved.indentLevel,
+                indentLevel: indicatorIndent,
                 width: documentView.bounds.width
             )
         } else {
@@ -887,12 +909,18 @@ final class TodoEditorViewController: NSViewController {
             }
         }
 
+        let previousIndent: Int?
+        if let layout = dropLayout?.layout {
+            previousIndent = layout.previousVisibleIndent(before: section.sourceIndex(forVisibleIndex: index))
+        } else {
+            previousIndent = index > 0 ? section.items[index - 1].indentLevel : nil
+        }
         return TodoEditorDropResolver.resolvedDrop(
             destination: section.destination,
             index: index,
             x: point.x,
             baseX: sectionView.contentLeadingX(in: documentView) + 20,
-            previousIndentLevel: index > 0 ? section.items[index - 1].indentLevel : nil
+            previousIndentLevel: previousIndent
         )
     }
 

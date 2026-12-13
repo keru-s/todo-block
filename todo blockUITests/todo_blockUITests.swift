@@ -267,6 +267,37 @@ final class todo_blockUITests: XCTestCase {
     }
 
     @MainActor
+    func testDroppingSelectedSiblingsBelowThemselvesUsesRemainingVisibleParent() throws {
+        let (app, titles) = try seededOutline("""
+            - [ ] A
+            - [x] H
+            - [ ] B
+            - [ ] C
+            """)
+        func row(_ title: String) -> XCUIElement {
+            titles.matching(NSPredicate(format: "value == %@", title)).firstMatch
+        }
+        let a = row("A"), b = row("B"), c = row("C")
+        XCTAssertEqual(titles.count, 3)
+        b.click(forDuration: 0.8, thenDragTo: c)
+        XCTAssertTrue(app.todoMainWindow().staticTexts["已选 2 项"].waitForExistence(timeout: 3))
+
+        // 从 B 的六点手柄拖到 C 下半行的一级缩进位置，坐标相对于标题左侧。
+        let leading = CGVector(dx: 0, dy: 0.5)
+        let handle = b.coordinate(withNormalizedOffset: leading).withOffset(CGVector(dx: -36, dy: 0))
+        let belowC = c.coordinate(withNormalizedOffset: leading).withOffset(CGVector(dx: 8, dy: 8))
+        handle.click(forDuration: 0.25, thenDragTo: belowC)
+        XCTAssertGreaterThan(b.frame.minX, a.frame.minX)
+        XCTAssertEqual(b.frame.minX, c.frame.minX, accuracy: 1)
+        XCTAssertFalse(row("H").exists)
+        XCTAssertEqual(titles.count, 3)
+        app.typeKey("z", modifierFlags: .command)
+        XCTAssertEqual(b.frame.minX, a.frame.minX, accuracy: 1)
+        XCTAssertEqual(c.frame.minX, a.frame.minX, accuracy: 1)
+        XCTAssertEqual(titles.count, 3)
+    }
+
+    @MainActor
     func testFilteredLastChildCannotMoveIntoAHiddenRootByMenuOrShortcut() throws {
         let (app, alpha, beta, gamma) = try filteredList()
         beta.click()

@@ -657,6 +657,136 @@ final class TodoListActionModuleEditorActionsTests: XCTestCase {
         }
     }
 
+    func testDroppingSelectedSiblingsAtEndFindsParentAfterRemovingWholeSelection() {
+        let store = TodoStore.shared
+        let (rows, section) = outline([(0, false), (0, true), (0, false), (0, false)], focus: 2)
+        let ids = rows.map(\.id)
+        let original = rows.map(TodoItemSnapshot.init)
+        selectionManager.configureSelection(focusedItemId: .some(ids[3]), selectedItemIds: [ids[2], ids[3]])
+        selectionManager.hidesCompletedItems = true
+        let filtered = section.hidingCompleted()
+        let module = makeModule(store: store)
+        let index = filtered.sourceIndex(forVisibleIndex: filtered.items.count)
+        XCTAssertEqual(index, 4)
+        module.editorEntry.moveDraggedItem(ids[2], section.destination, index, 1)
+
+        let after = store.items(in: section.destination)
+        XCTAssertEqual(after.map(\.id), [0, 2, 3, 1].map { ids[$0] })
+        XCTAssertEqual(after.map(\.indentLevel), [0, 1, 1, 0])
+        XCTAssertEqual(TodoHierarchyBlockEngine.block(startingAt: 0, in: after)?.itemIds, [ids[0], ids[2], ids[3]])
+        XCTAssertEqual(selectionManager.visibleItems(in: after).map(\.id), [ids[0], ids[2], ids[3]])
+        XCTAssertEqual(selectionManager.selectedItemIds, [ids[2], ids[3]])
+        XCTAssertTrue(original[1].matchesUserState(of: rows[1]))
+        XCTAssertTrue(store.undo())
+        XCTAssertFalse(store.canUndo)
+        XCTAssertTrue(zip(original, store.items(in: section.destination)).allSatisfy { $0.matchesUserState(of: $1) })
+        XCTAssertTrue(store.redo())
+        XCTAssertEqual(store.items(in: section.destination).map(\.id), after.map(\.id))
+    }
+
+    func testSingleDropBeforeSkippedFirstChildKeepsItsParentAndRestoresRawLevelsOnUndo() {
+        let store = TodoStore.shared
+        let (rows, section) = outline([(0, false), (2, false), (3, false), (0, false)], focus: 3)
+        let ids = rows.map(\.id)
+        let action = makeModule(store: store).editorEntry
+        action.moveDraggedItem(ids[3], section.destination, 1, 1)
+        let after = store.items(in: section.destination)
+        XCTAssertEqual(after.map(\.id), [ids[0], ids[3], ids[1], ids[2]])
+        XCTAssertEqual(after.map(\.indentLevel), [0, 1, 1, 3])
+        XCTAssertEqual(TodoHierarchyBlockEngine.block(startingAt: 1, in: after)?.itemIds, [ids[3]])
+        XCTAssertEqual(TodoHierarchyBlockEngine.block(startingAt: 2, in: after)?.itemIds, [ids[1], ids[2]])
+        XCTAssertTrue(store.undo())
+        XCTAssertEqual(rows.map(\.indentLevel), [0, 2, 3, 0])
+        XCTAssertFalse(store.canUndo)
+    }
+
+    func testDropCannotSplitAnExistingBranchByTakingItsChildren() {
+        let store = TodoStore.shared
+        let (rows, section) = outline([(0, false), (1, false), (0, false)], focus: 2)
+        let move = TodoParentChildGroupMoveModule(store: store, selectionManager: selectionManager)
+        let intent = TodoParentChildGroupMoveIntent.place(
+            draggedItemId: rows[2].id, destination: section.destination, insertionIndex: 1, indentLevel: 0
+        )
+        XCTAssertEqual(move.availability(for: intent), .unavailable(nil))
+        XCTAssertEqual(move.execute(intent), .noChange)
+        XCTAssertEqual(store.items(in: section.destination).map(\.id), rows.map(\.id))
+        XCTAssertFalse(store.canUndo)
+    }
+
+    func testDeepDropReservesRoomForAllDescendantsAndKeepsHiddenChildren() {
+        let store = TodoStore.shared
+        let (rows, section) = outline([
+            (0, false), (1, false), (2, false), (3, false), (0, false), (1, false), (1, true)
+        ], focus: 4)
+        selectionManager.hidesCompletedItems = true
+        makeModule(store: store).editorEntry.moveDraggedItem(rows[4].id, section.destination, 4, 4)
+        let after = store.items(in: section.destination)
+        XCTAssertEqual(after.map(\.indentLevel), [0, 1, 2, 3, 3, 4, 4])
+        XCTAssertEqual(TodoHierarchyBlockEngine.block(startingAt: 4, in: after)?.itemIds, rows[4...].map(\.id))
+        XCTAssertTrue(store.undo())
+        XCTAssertEqual(rows.map(\.indentLevel), [0, 1, 2, 3, 0, 1, 1])
+        XCTAssertFalse(store.canUndo)
+    }
+
+    func testDroppingSelectedChildByItsHandleKeepsWholeParentGroupTogether() {
+        let store = TodoStore.shared
+        let (rows, section) = outline([(0, false), (1, false), (1, true), (0, false)], focus: 1)
+        let ids = rows.map(\.id)
+        selectionManager.configureSelection(focusedItemId: .some(ids[1]), selectedItemIds: [ids[0], ids[1]])
+        selectionManager.hidesCompletedItems = true
+        makeModule(store: store).editorEntry.moveDraggedItem(ids[1], section.destination, 4, 0)
+        let moved = store.items(in: section.destination)
+        XCTAssertEqual(moved.map(\.id), [ids[3], ids[0], ids[1], ids[2]])
+        XCTAssertEqual(moved.map(\.indentLevel), [0, 0, 1, 1])
+        XCTAssertEqual(TodoHierarchyBlockEngine.block(startingAt: 1, in: moved)?.itemIds, Array(ids[0...2]))
+        XCTAssertTrue(store.undo())
+        XCTAssertEqual(rows.map(\.indentLevel), [0, 1, 1, 0])
+    }
+
+    func testFilteredMultiDropDoesNotMakeSeparateSelectedBlocksParentAndChild() {
+        let store = TodoStore.shared
+        let (rows, section) = outline([
+            (0, false), (0, true), (0, false), (1, true), (0, false), (1, false), (2, false)
+        ], focus: 2, kind: .longTermImportant)
+        let ids = rows.map(\.id)
+        selectionManager.configureSelection(focusedItemId: .some(ids[2]), selectedItemIds: [ids[2], ids[5]])
+        selectionManager.hidesCompletedItems = true
+        makeModule(store: store).editorEntry.moveDraggedItem(ids[2], section.destination, 4, 1)
+        let moved = store.items(in: section.destination)
+        XCTAssertEqual(moved.map(\.id), [0, 2, 3, 5, 6, 1, 4].map { ids[$0] })
+        XCTAssertEqual(moved.map(\.indentLevel), [0, 1, 2, 1, 2, 0, 0])
+        XCTAssertEqual(TodoHierarchyBlockEngine.block(startingAt: 1, in: moved)?.itemIds, [ids[2], ids[3]])
+        XCTAssertEqual(TodoHierarchyBlockEngine.block(startingAt: 3, in: moved)?.itemIds, [ids[5], ids[6]])
+        XCTAssertEqual(selectionManager.visibleItems(in: moved).map(\.id), [0, 2, 5, 6, 4].map { ids[$0] })
+        XCTAssertTrue(store.undo())
+        XCTAssertEqual(store.items(in: section.destination).map(\.id), ids)
+        XCTAssertFalse(store.canUndo)
+    }
+
+    func testMultiDropAtMaximumDepthLeavesSelectedSiblingsUnderOneParent() throws {
+        let store = TodoStore.shared
+        let (rows, section) = outline([
+            (0, false), (1, false), (2, false), (3, false), (0, false), (0, false), (1, true)
+        ], focus: 4)
+        let ids = rows.map(\.id)
+        selectionManager.configureSelection(focusedItemId: .some(ids[4]), selectedItemIds: [ids[4], ids[5]])
+        selectionManager.hidesCompletedItems = true
+        let entry = makeModule(store: store).editorEntry
+        let preview = try XCTUnwrap(entry.dropLayout(ids[4], destination: section.destination))
+        XCTAssertEqual(preview.previousVisibleIndent(before: 7), 3)
+        let position = try XCTUnwrap(preview.position(before: 7, indentLevel: 4))
+        XCTAssertEqual(position.indentLevels, [3, 3, 4])
+        XCTAssertFalse(store.canUndo)
+        entry.moveDraggedItem(ids[4], section.destination, 7, 4)
+        let after = store.items(in: section.destination)
+        XCTAssertEqual(after.map(\.indentLevel), [0, 1, 2, 3, 3, 3, 4])
+        XCTAssertEqual(TodoHierarchyBlockEngine.block(startingAt: 3, in: after)?.itemIds, [ids[3]])
+        XCTAssertEqual(TodoHierarchyBlockEngine.block(startingAt: 5, in: after)?.itemIds, [ids[5], ids[6]])
+        XCTAssertTrue(store.undo())
+        XCTAssertEqual(rows.map(\.indentLevel), [0, 1, 2, 3, 0, 0, 1])
+        XCTAssertFalse(store.canUndo)
+    }
+
     func testFilteredMovePastSkippedLevelCannotAdoptThatRowUnderHiddenChild() {
         let store = TodoStore.shared
         let (rows, section) = outline([(0, false), (3, false), (1, false), (2, true)], focus: 2)

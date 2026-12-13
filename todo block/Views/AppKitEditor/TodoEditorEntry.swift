@@ -66,6 +66,7 @@ struct TodoEditorEntry {
     private let enterPressedAction: (UUID, EnterAction) -> Bool
     private let deletePressedAction: (UUID, TodoTextSelection) -> Bool
     private let prepareItemDragAction: (UUID) -> Bool
+    private let dropLayoutAction: (UUID, TodoDropDestination) -> TodoGroupDropLayout?
     private let toggleCompletedAction: (UUID) -> Void
     private let indentAction: (UUID) -> Void
     private let outdentAction: (UUID) -> Void
@@ -109,6 +110,7 @@ struct TodoEditorEntry {
         enterPressed: @escaping (UUID, EnterAction) -> Bool,
         deletePressed: @escaping (UUID, TodoTextSelection) -> Bool,
         prepareItemDrag: @escaping (UUID) -> Bool,
+        dropLayout: @escaping (UUID, TodoDropDestination) -> TodoGroupDropLayout?,
         toggleCompleted: @escaping (UUID) -> Void,
         indent: @escaping (UUID) -> Void,
         outdent: @escaping (UUID) -> Void,
@@ -138,6 +140,7 @@ struct TodoEditorEntry {
         self.enterPressedAction = enterPressed
         self.deletePressedAction = deletePressed
         self.prepareItemDragAction = prepareItemDrag
+        self.dropLayoutAction = dropLayout
         self.toggleCompletedAction = toggleCompleted
         self.indentAction = indent
         self.outdentAction = outdent
@@ -176,6 +179,7 @@ struct TodoEditorEntry {
         enterPressed: { _, _ in false },
         deletePressed: { _, _ in false },
         prepareItemDrag: { _ in false },
+        dropLayout: { _, _ in nil },
         toggleCompleted: { _ in },
         indent: { _ in },
         outdent: { _ in },
@@ -312,6 +316,11 @@ struct TodoEditorEntry {
     func prepareItemDrag(_ itemId: UUID) -> Bool {
         guard access.isEditable, allowsAction() else { return false }
         return prepareItemDragAction(itemId)
+    }
+
+    func dropLayout(_ itemId: UUID, destination: TodoDropDestination) -> TodoGroupDropLayout? {
+        guard access.isEditable, allowsAction() else { return nil }
+        return dropLayoutAction(itemId, destination)
     }
 
     func toggleCompleted(_ itemId: UUID) {

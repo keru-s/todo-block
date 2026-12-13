@@ -36,16 +36,6 @@ struct TodoEditorSectionSnapshot: Equatable, Identifiable {
         return unfiltered.firstIndex { $0.id == items[index].id } ?? unfiltered.count
     }
 
-    /// 丢到可见父项下时，在下一个同级分支之前插入，避免把已隐藏的行变成新父项。
-    func insertionIndex(forVisibleIndex index: Int, indentLevel: Int) -> Int {
-        let end = sourceIndex(forVisibleIndex: index)
-        guard let unfiltered, indentLevel > 0, index > 0 else { return end }
-        let start = sourceIndex(forVisibleIndex: index - 1) + 1
-        guard start < end else { return end }
-        let levels = TodoHierarchyBlockEngine.normalizedIndentLevels(unfiltered.map(\.indentLevel), baseIndentLevel: 0)
-        return (start..<end).first { levels[$0] < indentLevel } ?? end
-    }
-
     init(
         id: UUID,
         title: String,
