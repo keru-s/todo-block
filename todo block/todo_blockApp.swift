@@ -64,7 +64,7 @@ struct todo_blockApp: App {
         // 窗口（terminate 后立刻 relaunch 的竞态下实测出现无窗口启动）。
         .defaultLaunchBehavior(Self.isUITestMode ? .presented : .automatic)
         .commands {
-            SidebarWaterlightCommands()
+            TodoDisplayCommands()
 
             // 完全替换默认的撤销/重做菜单
             CommandGroup(replacing: .undoRedo) {

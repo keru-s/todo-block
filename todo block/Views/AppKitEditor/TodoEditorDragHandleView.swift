@@ -43,8 +43,8 @@ final class TodoEditorDragHandleView: NSView {
         let color = isActive ? TodoDesignTokens.accent : TodoDesignTokens.outline.withAlphaComponent(0.65)
         color.setFill()
         for column in [7.0, 11.0] {
-            for offset in [5.0, 9.0, 13.0] {
-                NSBezierPath(ovalIn: NSRect(x: column, y: offset, width: 2, height: 2)).fill()
+            for offset in [-4.0, 0.0, 4.0] {
+                NSBezierPath(ovalIn: NSRect(x: column, y: bounds.midY + offset - 1, width: 2, height: 2)).fill()
             }
         }
     }

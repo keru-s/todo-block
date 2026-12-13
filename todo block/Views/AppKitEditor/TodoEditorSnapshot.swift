@@ -13,7 +13,41 @@ struct TodoEditorSectionSnapshot: Equatable, Identifiable {
     let destination: TodoDropDestination
     let editableDate: Date?
     let allowsAdding: Bool
-    let items: [TodoEditorItemSnapshot]
+    private(set) var items: [TodoEditorItemSnapshot]
+    private var unfiltered: [TodoEditorItemSnapshot]?
+
+    /// 标题、进度、改期权限和拖放的插入位置始终以完整分组为准。
+    var allItems: [TodoEditorItemSnapshot] { unfiltered ?? items }
+
+    func hidingCompleted() -> Self {
+        var visible: [TodoEditorItemSnapshot] = []
+        for item in allItems.reversed() {
+            // 有未完成后代时保留祖先，避免子项在视觉上挂到另一个父项。
+            if !item.isCompleted || (visible.last?.indentLevel ?? -1) > item.indentLevel {
+                visible.append(item)
+            }
+        }
+        guard visible.count != items.count else { return self }
+        var result = self
+        result.unfiltered = allItems
+        result.items = visible.reversed()
+        return result
+    }
+
+    func sourceIndex(forVisibleIndex index: Int) -> Int {
+        guard let unfiltered else { return index }
+        guard items.indices.contains(index) else { return unfiltered.count }
+        return unfiltered.firstIndex { $0.id == items[index].id } ?? unfiltered.count
+    }
+
+    /// 丢到可见父项下时，在下一个同级分支之前插入，避免把已隐藏的行变成新父项。
+    func insertionIndex(forVisibleIndex index: Int, indentLevel: Int) -> Int {
+        let end = sourceIndex(forVisibleIndex: index)
+        guard let unfiltered, indentLevel > 0, index > 0 else { return end }
+        let start = sourceIndex(forVisibleIndex: index - 1) + 1
+        guard start < end else { return end }
+        return unfiltered[start..<end].firstIndex { $0.indentLevel < indentLevel } ?? end
+    }
 
     init(
         id: UUID,

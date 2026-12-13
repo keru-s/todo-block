@@ -1,11 +1,20 @@
 import SwiftUI
 
-struct SidebarWaterlightCommands: Commands {
+struct TodoDisplayCommands: Commands {
+    @AppStorage(TodoAppearance.preferenceKey) private var appearance = TodoAppearance.system
     @AppStorage(SidebarWaterlight.preferenceKey) private var showsWaterlight = true
 
     var body: some Commands {
         CommandGroup(after: .sidebar) {
             Toggle("显示侧栏水光", isOn: $showsWaterlight)
+            Menu("外观") {
+                Picker("外观", selection: $appearance) {
+                    Text("跟随系统").tag(TodoAppearance.system)
+                    Text("浅色").tag(TodoAppearance.light)
+                    Text("深色").tag(TodoAppearance.dark)
+                }
+                .pickerStyle(.inline)
+            }
         }
     }
 }

@@ -65,23 +65,28 @@ struct SidebarTitle: View {
 
 struct SidebarMonthSwitcher: View {
     let month: SidebarDestination
-    let months: [SidebarDestination]
+    let index: SidebarMonths
     let isExpanded: Bool
+    @Binding var pickerYear: Int?
     let toggle: () -> Void
     let select: (SidebarDestination) -> Void
 
     var body: some View {
         if case let .month(year, number) = month {
-            let index = months.firstIndex(of: month)
+            let yearToShow = pickerYear ?? year
             VStack(spacing: 16) {
                 Rectangle().fill(Color(nsColor: TodoDesignTokens.rule)).frame(height: 1)
                 HStack(spacing: 6) {
                     Button(action: toggle) {
                         HStack(spacing: 5) {
-                            ViewThatFits(in: .horizontal) {
-                                Text(verbatim: "\(year) 年 \(number) 月").fixedSize()
-                                Text(verbatim: "\(year).\(number)").fixedSize()
-                                Text(verbatim: "\(number) 月").fixedSize()
+                            if isExpanded {
+                                Text(verbatim: "\(yearToShow) 年").fixedSize()
+                            } else {
+                                ViewThatFits(in: .horizontal) {
+                                    Text(verbatim: "\(year) 年 \(number) 月").fixedSize()
+                                    Text(verbatim: "\(year).\(number)").fixedSize()
+                                    Text(verbatim: "\(number) 月").fixedSize()
+                                }
                             }
                             Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
                                 .font(.caption2.bold())
@@ -92,17 +97,30 @@ struct SidebarMonthSwitcher: View {
                         .background(TodoDesignTokens.selectionTint, in: .rect(cornerRadius: 7))
                         .contentShape(.rect)
                     }
-                    .accessibilityLabel(Text(verbatim: "\(year) 年 \(number) 月"))
+                    .accessibilityLabel(Text(verbatim: isExpanded ? "\(yearToShow) 年" : "\(year) 年 \(number) 月"))
                     .help(isExpanded ? "收起月份列表" : "选择月份")
                     Spacer(minLength: 0)
-                    SidebarMonthStep(
-                        title: "上一个月份", symbol: "chevron.left",
-                        destination: index.flatMap { months.dropFirst($0 + 1).first }, select: select
-                    )
-                    SidebarMonthStep(
-                        title: "下一个月份", symbol: "chevron.right",
-                        destination: index.flatMap { months.prefix($0).last }, select: select
-                    )
+                    if isExpanded {
+                        let position = index.years.firstIndex(of: yearToShow)
+                        SidebarMonthStep(
+                            title: "上一年", symbol: "chevron.left",
+                            destination: position.flatMap { index.years.dropFirst($0 + 1).first }
+                        ) { pickerYear = $0 }
+                        SidebarMonthStep(
+                            title: "下一年", symbol: "chevron.right",
+                            destination: position.flatMap { index.years.prefix($0).last }
+                        ) { pickerYear = $0 }
+                    } else {
+                        let position = index.destinations.firstIndex(of: month)
+                        SidebarMonthStep(
+                            title: "上一个月份", symbol: "chevron.left",
+                            destination: position.flatMap { index.destinations.dropFirst($0 + 1).first }, select: select
+                        )
+                        SidebarMonthStep(
+                            title: "下一个月份", symbol: "chevron.right",
+                            destination: position.flatMap { index.destinations.prefix($0).last }, select: select
+                        )
+                    }
                 }
                 .foregroundStyle(TodoDesignTokens.tint)
                 .buttonStyle(.plain)
@@ -112,11 +130,11 @@ struct SidebarMonthSwitcher: View {
     }
 }
 
-private struct SidebarMonthStep: View {
+private struct SidebarMonthStep<Destination>: View {
     let title: String
     let symbol: String
-    let destination: SidebarDestination?
-    let select: (SidebarDestination) -> Void
+    let destination: Destination?
+    let select: (Destination) -> Void
 
     var body: some View {
         Button {

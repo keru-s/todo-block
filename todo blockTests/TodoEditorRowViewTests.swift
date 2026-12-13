@@ -1058,13 +1058,71 @@ final class TodoEditorRowViewTests: XCTestCase {
         )
     }
 
-    func testIndentGuidesConnectSiblingsAcrossDescendantsButStopAtTheNextRoot() {
+    func testSingleLineHeightAndFirstLineControlsStayAlignedDuringComposition() throws {
+        let item = TodoItem(title: "")
         let selection = SelectionManager()
-        let items = [0, 1, 2, 3, 2, 1, 0, 1].map { depth in
-            TodoItem(title: "任务", indentLevel: depth)
+        let row = TodoEditorRowView(
+            snapshot: TodoEditorItemSnapshot(item: item, selectionManager: selection),
+            editorEntry: makeEntry()
+        )
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 440, height: 220),
+            styleMask: [], backing: .buffered, defer: false
+        )
+        let content = try XCTUnwrap(window.contentView)
+        content.addSubview(row)
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            row.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            row.topAnchor.constraint(equalTo: content.topAnchor)
+        ])
+        let title = try XCTUnwrap(firstSubview(of: TodoEditorTextView.self, in: row))
+        let check = try XCTUnwrap(firstSubview(of: NSButton.self, in: row))
+        let layout = try XCTUnwrap(title.layoutManager)
+        let container = try XCTUnwrap(title.textContainer)
+        window.makeFirstResponder(title)
+        content.layoutSubtreeIfNeeded()
+        let height = row.bounds.height
+        func checkLayout(_ name: String) {
+            content.layoutSubtreeIfNeeded()
+            layout.ensureLayout(for: container)
+            let textTop = row.bounds.height - row.convert(title.bounds, from: title).maxY + title.textContainerOrigin.y
+            let checkMid = row.bounds.height - row.convert(check.bounds, from: check).midY
+            XCTAssertEqual(row.bounds.height, height, accuracy: 0.1, name)
+            if layout.numberOfGlyphs > 0 {
+                let line = layout.lineFragmentUsedRect(forGlyphAt: 0, effectiveRange: nil)
+                XCTAssertEqual(textTop + line.midY, checkMid, accuracy: 1, name)
+            }
         }
-        let snapshot = TodoEditorSectionSnapshot(section: DaySection(), items: items, selectionManager: selection)
-        XCTAssertEqual(snapshot.continuingIndentGuides, [[], [1], [1, 2], [1, 2], [1], [], [], []])
+        checkLayout("empty")
+        item.title = "已有待办"
+        row.apply(snapshot: TodoEditorItemSnapshot(item: item, selectionManager: selection))
+        checkLayout("existing")
+        title.insertText("", replacementRange: NSRange(location: 0, length: title.string.utf16.count))
+        checkLayout("cleared")
+        title.insertText("A", replacementRange: title.selectedRange())
+        checkLayout("latin")
+        title.setMarkedText("ce", selectedRange: NSRange(location: 2, length: 0), replacementRange: title.selectedRange())
+        checkLayout("pinyin")
+        title.insertText("测试", replacementRange: title.markedRange())
+        checkLayout("chinese")
+        title.insertText("。🌊", replacementRange: title.selectedRange())
+        checkLayout("mixed")
+        for text in ["文字", "1", "T", "下一行", "a", ""] {
+            title.insertText(text, replacementRange: NSRange(location: 0, length: title.string.utf16.count))
+            checkLayout(text)
+        }
+        title.insertText("首行", replacementRange: title.selectedRange())
+        title.insertText("\n下一行", replacementRange: title.selectedRange())
+        content.layoutSubtreeIfNeeded()
+        let twoLines = row.bounds.height
+        XCTAssertGreaterThan(twoLines, height)
+        for text in ["首行\n下一行", "A\nB", "英文 Test\n下一行", "字🌊\n新"] {
+            title.insertText(text, replacementRange: NSRange(location: 0, length: title.string.utf16.count))
+            content.layoutSubtreeIfNeeded()
+            XCTAssertEqual(row.bounds.height, twoLines, accuracy: 0.1)
+        }
+        XCTAssertEqual(row.bounds.height - row.convert(check.bounds, from: check).midY, height / 2, accuracy: 1)
     }
 
     func testNarrowHeaderKeepsTheDateVisibleNextToALongCustomTitle() throws {
@@ -1103,6 +1161,21 @@ final class TodoEditorRowViewTests: XCTestCase {
         view.apply(snapshot: populated)
         XCTAssertFalse(title.isEnabled)
         XCTAssertEqual(title.toolTip, "只读列表")
+    }
+
+    func testFilteredCompleteDateKeepsProgressAndDateButtonWithoutBecomingEmpty() throws {
+        let day = DaySection(date: .now, title: "已送印")
+        let completed = TodoItem(title: "核对页码", isCompleted: true, dayDate: day.date)
+        let filtered = TodoEditorSectionSnapshot(
+            section: day, items: [completed], selectionManager: SelectionManager()
+        ).hidingCompleted()
+        let view = TodoEditorSectionView(snapshot: filtered, editorEntry: makeEntry())
+        let header = try XCTUnwrap(firstSubview(of: TodoEditorSectionHeader.self, in: view))
+        XCTAssertTrue(header.titleButton.isEnabled)
+        XCTAssertTrue(header.arrangedSubviews.compactMap { $0 as? NSTextField }.contains { $0.stringValue == "1 / 1" })
+        XCTAssertNil(firstSubview(of: TodoEditorRowView.self, in: view))
+        let stack = try XCTUnwrap(firstSubview(of: NSStackView.self, in: view))
+        XCTAssertFalse(stack.arrangedSubviews.contains { $0 is NSButton })
     }
 
     func testEmptyLongTermAddButtonUsesItsOwnGroupAndRespectsReadOnlyAccess() throws {

@@ -23,6 +23,7 @@ struct ContentView: View {
     )
 
     @State private var injectionHook = Date()
+    @AppStorage(TodoAppearance.preferenceKey) private var appearance = TodoAppearance.system
 
     var body: some View {
         NavigationSplitView {
@@ -50,6 +51,9 @@ struct ContentView: View {
         .frame(minWidth: 600, minHeight: 400)
         .coordinateSpace(name: "main-window")
         .id(injectionHook)
+        .onChange(of: appearance, initial: true) { _, mode in
+            NSApp.appearance = mode.appearance
+        }
         .onAppear {
             if let request = historyPresentation.revealRequest {
                 selectedDestination = request.destination

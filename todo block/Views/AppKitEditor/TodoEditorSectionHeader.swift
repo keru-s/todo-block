@@ -67,8 +67,8 @@ final class TodoEditorSectionHeader: NSStackView {
         subtitle.stringValue = heading.detail
         subtitle.isHidden = heading.detail.isEmpty
 
-        let total = snapshot.items.count
-        let completed = snapshot.items.count { $0.isCompleted }
+        let total = snapshot.allItems.count
+        let completed = snapshot.allItems.count { $0.isCompleted }
         progress.isHidden = total == 0
         ring.isHidden = total == 0
         progress.stringValue = "\(completed) / \(total)"

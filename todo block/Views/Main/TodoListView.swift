@@ -58,56 +58,27 @@ struct TodoListView: View {
         .scheduledMonth(year: year, month: month)
     }
 
-    private var hasTodaySection: Bool {
-        let today = Calendar.current.startOfDay(for: Date())
-        return daySections.contains { Calendar.current.isDate($0.date, inSameDayAs: today) }
-    }
-
     var body: some View {
-        let showCarryOverHint = !hasTodaySection && addTodayMode == .carryOver
         let selectedCount = selectionManager.selectedItemIds.count
         VStack(spacing: 0) {
-            TodoEditorRepresentable(
+            MainListEditor(
                 sections: appKitEditorSections,
                 emptyTitle: "暂无待办",
-                editorEntry: participation.editorEntry,
-                revealRequest: participation.visibleHistoryRevealRequest
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .overlay(alignment: .bottom) {
-                TodoListFeedbackToast(feedback: participation.feedback)
-                    .padding(12)
+                participation: participation,
+                isActiveContext: isActiveContext
+            ) {
+                TodayAdditionControl(mode: addTodayMode, add: executeAddToday) { mode in
+                    addTodayModeRaw = mode.rawValue
+                }
             }
 
-            if showCarryOverHint || selectedCount > 1 {
-                HStack {
-                    if showCarryOverHint {
-                        Text("新建今日分组时，会接续上一日期分组的未完成待办")
-                    }
-                    Spacer()
-                    if selectedCount > 1 {
-                        Text("已选 \(selectedCount) 项")
-                            .fixedSize()
-                    }
-                }
-                .font(.callout)
-                .foregroundStyle(TodoDesignTokens.secondaryText)
-                .padding(.horizontal, 28)
-                .padding(.vertical, 10)
-            }
-        }
-        .toolbar {
-            if isActiveContext {
-                if #available(macOS 26.0, *) {
-                    ToolbarSpacer(.flexible, placement: .primaryAction)
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    TodayAdditionControl(mode: addTodayMode, add: executeAddToday) { mode in
-                        addTodayModeRaw = mode.rawValue
-                    }
-                    .padding(.trailing, 12)
-                }
-                .withoutToolbarGlass()
+            if selectedCount > 1 {
+                Text("已选 \(selectedCount) 项")
+                    .font(.callout)
+                    .foregroundStyle(TodoDesignTokens.secondaryText)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.horizontal, 28)
+                    .padding(.vertical, 10)
             }
         }
         .onAppear {

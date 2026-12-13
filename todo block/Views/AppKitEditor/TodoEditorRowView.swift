@@ -27,7 +27,6 @@ final class TodoEditorRowView: NSView {
     private var lastStyledCompleted: Bool?
     private var focusUpdateVersion = 0
     private var isHovering = false
-    private var continuingIndentGuides: Set<Int> = []
 
     var onDragBegan: ((UUID, NSPoint) -> TodoEditorContinuousInteractionToken?)?
     var onDragChanged: ((UUID, NSPoint, TodoEditorContinuousInteractionToken) -> Void)?
@@ -69,14 +68,23 @@ final class TodoEditorRowView: NSView {
         completionButton.target = self
         completionButton.action = #selector(toggleCompleted)
 
-        titleTextView.font = .preferredFont(forTextStyle: .title3)
+        let font = NSFont.preferredFont(forTextStyle: .title3)
+        titleTextView.font = font
+        // 字体回退和组词可能改变 TextKit 的行距。按同一首行高度安放文字和控件。
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.minimumLineHeight = ceil(titleTextView.layoutManager?.defaultLineHeight(for: font) ?? 20)
+        titleTextView.layoutManager?.usesFontLeading = false
+        titleTextView.defaultParagraphStyle = paragraph
+        titleTextView.typingAttributes[.paragraphStyle] = paragraph
+        // 与文本框的最小高度一致，文字上移后留出字脚和组词下画线的位置。
+        let controlHeight = paragraph.minimumLineHeight + 2
         titleTextView.textColor = TodoDesignTokens.ink
         titleTextView.drawsBackground = false
         titleTextView.isRichText = false
         titleTextView.importsGraphics = false
         titleTextView.isHorizontallyResizable = false
         titleTextView.isVerticallyResizable = false
-        titleTextView.textContainerInset = NSSize(width: 0, height: 2)
+        titleTextView.textContainerInset = .zero
         titleTextView.textContainer?.lineFragmentPadding = 0
         titleTextView.textContainer?.lineBreakMode = .byWordWrapping
         titleTextView.textContainer?.widthTracksTextView = true
@@ -209,9 +217,9 @@ final class TodoEditorRowView: NSView {
             stackView.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -7),
 
             handleView.widthAnchor.constraint(equalToConstant: 20),
-            handleView.heightAnchor.constraint(equalToConstant: 20),
+            handleView.heightAnchor.constraint(equalToConstant: controlHeight),
             completionButton.widthAnchor.constraint(equalToConstant: 20),
-            completionButton.heightAnchor.constraint(equalToConstant: 20),
+            completionButton.heightAnchor.constraint(equalToConstant: controlHeight),
             completionTrailingSpacer.widthAnchor.constraint(equalToConstant: 6)
         ])
     }
@@ -220,7 +228,7 @@ final class TodoEditorRowView: NSView {
         self.editorEntry = editorEntry
     }
 
-    func apply(snapshot: TodoEditorItemSnapshot, isUrgent: Bool = false, continuingIndentGuides: Set<Int> = []) {
+    func apply(snapshot: TodoEditorItemSnapshot, isUrgent: Bool = false) {
         focusUpdateVersion += 1
         let currentFocusUpdateVersion = focusUpdateVersion
         let previousSnapshot = latestSnapshot
@@ -233,9 +241,12 @@ final class TodoEditorRowView: NSView {
         itemId = snapshot.id
 
         let indentWidth = CGFloat(snapshot.indentLevel) * TodoDesignTokens.indentWidth
-        indentConstraint?.isActive = false
-        indentConstraint = indentSpacer.widthAnchor.constraint(equalToConstant: indentWidth)
-        indentConstraint?.isActive = true
+        if let indentConstraint {
+            indentConstraint.constant = indentWidth
+        } else {
+            indentConstraint = indentSpacer.widthAnchor.constraint(equalToConstant: indentWidth)
+            indentConstraint?.isActive = true
+        }
 
         let symbolName = snapshot.isCompleted ? "checkmark.square.fill" : "square"
         completionButton.image = NSImage(
@@ -264,10 +275,7 @@ final class TodoEditorRowView: NSView {
             lastStyledCompleted = snapshot.isCompleted
         }
 
-        if previousSnapshot?.isSelected != snapshot.isSelected
-            || previousSnapshot?.indentLevel != snapshot.indentLevel
-            || self.continuingIndentGuides != continuingIndentGuides {
-            self.continuingIndentGuides = continuingIndentGuides
+        if previousSnapshot?.isSelected != snapshot.isSelected {
             needsDisplay = true
         }
 
@@ -341,26 +349,6 @@ final class TodoEditorRowView: NSView {
             fill.setFill()
             NSBezierPath(roundedRect: bounds, xRadius: 7, yRadius: 7).fill()
         }
-        guard item.indentLevel > 0 else { return }
-        func guideX(_ level: Int) -> CGFloat {
-            CGFloat(level - 1) * TodoDesignTokens.indentWidth + 10.5
-        }
-        let parentX = guideX(item.indentLevel)
-        let centerY = convert(completionButton.bounds, from: completionButton).midY
-        let guide = NSBezierPath()
-        guide.move(to: NSPoint(x: parentX, y: bounds.maxY))
-        guide.appendArc(
-            from: NSPoint(x: parentX, y: centerY),
-            to: NSPoint(x: parentX + 10, y: centerY), radius: 5
-        )
-        guide.line(to: NSPoint(x: parentX + 10, y: centerY))
-        for level in continuingIndentGuides {
-            let startY = level == item.indentLevel ? centerY + 5 : bounds.maxY
-            guide.move(to: NSPoint(x: guideX(level), y: startY))
-            guide.line(to: NSPoint(x: guideX(level), y: bounds.minY))
-        }
-        TodoDesignTokens.outline.withAlphaComponent(0.32).setStroke()
-        guide.stroke()
     }
 
     @objc private func toggleCompleted() {
@@ -514,6 +502,7 @@ final class TodoEditorRowView: NSView {
         titleTextView.textStorage?.setAttributes(
             [
                 .font: NSFont.preferredFont(forTextStyle: .title3),
+                .paragraphStyle: titleTextView.defaultParagraphStyle ?? .default,
                 .foregroundColor: isCompleted ? TodoDesignTokens.muted : TodoDesignTokens.ink,
                 .strikethroughStyle: isCompleted ? NSUnderlineStyle.single.rawValue : 0
             ],

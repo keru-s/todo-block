@@ -27,7 +27,7 @@ struct HarnessApp: App {
         .defaultLaunchBehavior(.presented)
         .restorationBehavior(.disabled)
         .commands {
-            SidebarWaterlightCommands()
+            TodoDisplayCommands()
             CommandGroup(replacing: .undoRedo) {
                 let commands = ActiveListCommandCoordinator.shared
                 Button("撤销") { commands.perform(.undo) }

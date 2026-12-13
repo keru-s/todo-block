@@ -85,6 +85,49 @@ final class TodoEditorDropResolverTests: XCTestCase {
     }
 
     @MainActor
+    func testMonthCellsShareAViewportButOnlyTheVisibleCellAcceptsADrop() throws {
+        let session = TodoEditorDragSession.shared
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 210, height: 176),
+            styleMask: [], backing: .buffered, defer: false
+        )
+        let scroll = NSScrollView(frame: window.contentLayoutRect)
+        window.contentView = scroll
+        let document = NSView(frame: NSRect(x: 0, y: 0, width: 210, height: 352))
+        scroll.documentView = document
+        var cells: [SidebarDropFrameView] = []
+        for year in 2025...2026 {
+            for month in 1...12 {
+                let x = ((month - 1) % 3) * 70
+                let y = (year - 2025) * 176 + ((month - 1) / 3) * 44
+                let cell = SidebarDropFrameView(frame: NSRect(x: x, y: y, width: 66, height: 40))
+                cell.clipsToBounds = false
+                cell.destination = .month(year: year, month: month)
+                cell.dragSession = session
+                document.addSubview(cell)
+                cells.append(cell)
+            }
+        }
+        defer {
+            session.end()
+            cells.forEach { $0.removeFromSuperview() }
+        }
+        session.begin(itemId: UUID(), screenLocation: .zero)
+        for year in [2025, 2026, 2025] {
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: (year - 2025) * 176))
+            for month in 1...12 {
+                let x = ((month - 1) % 3) * 70
+                let y = ((month - 1) / 3) * 44
+                let center = NSPoint(x: x + 33, y: y + 20)
+                session.update(screenLocation: window.convertPoint(toScreen: center))
+                XCTAssertEqual(session.hoveredSidebarDestination, .month(year: year, month: month))
+                session.update(screenLocation: window.convertPoint(toScreen: NSPoint(x: x + 68, y: y + 20)))
+                XCTAssertNil(session.hoveredSidebarDestination)
+            }
+        }
+    }
+
+    @MainActor
     func testReplacingMonthRowDoesNotInvalidateTheNewDropTarget() throws {
         let session = TodoEditorDragSession.shared
         let destination = SidebarDestination.month(year: 2026, month: 11)

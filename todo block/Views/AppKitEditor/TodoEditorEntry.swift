@@ -69,7 +69,7 @@ struct TodoEditorEntry {
     private let toggleCompletedAction: (UUID) -> Void
     private let indentAction: (UUID) -> Void
     private let outdentAction: (UUID) -> Void
-    private let moveFocusAction: (UUID, TodoEditorFocusMoveDirection, Int, CGFloat?) -> Void
+    private var moveFocusAction: (UUID, TodoEditorFocusMoveDirection, Int, CGFloat?) -> Void
     private let moveItemByKeyboardAction: (UUID, TodoParentChildGroupMoveDirection) -> Void
     private let moveDraggedItemAction: (UUID, TodoDropDestination, Int, Int) -> Void
     private let moveDraggedItemToSidebarAction: (UUID, SidebarDestination) -> Void
@@ -153,6 +153,25 @@ struct TodoEditorEntry {
     func withBeforeExplicitAction(_ action: @escaping () -> Void) -> TodoEditorEntry {
         var copy = self
         copy.beforeExplicitAction = action
+        return copy
+    }
+
+    /// 原来的上下键在完整分组中走一步。过滤后，把这一步对齐到相邻可见行。
+    func navigatingVisibleRows(in sections: [TodoEditorSectionSnapshot]) -> Self {
+        guard sections.contains(where: { $0.allItems.count != $0.items.count }) else { return self }
+        var copy = self
+        copy.moveFocusAction = { id, direction, cursor, horizontalOffset in
+            for section in sections {
+                guard let index = section.items.firstIndex(where: { $0.id == id }) else { continue }
+                let step = direction == .up ? -1 : 1
+                let target = index + step
+                guard section.items.indices.contains(target) else { return }
+                let origin = section.sourceIndex(forVisibleIndex: target) - step
+                guard section.allItems.indices.contains(origin) else { return }
+                moveFocusAction(section.allItems[origin].id, direction, cursor, horizontalOffset)
+                return
+            }
+        }
         return copy
     }
 

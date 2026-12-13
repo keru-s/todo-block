@@ -370,6 +370,34 @@ final class TodoListActionModuleEditorActionsTests: XCTestCase {
         XCTAssertEqual(selectionManager.focusedItemId, parent.id)
     }
 
+    func testFilteredArrowKeysSkipHiddenRowsAndStopAtTheSectionBoundary() {
+        let store = TodoStore.shared
+        let day = date(year: 2026, month: 5, day: 31)
+        let a = store.createItem(title: "甲", dayDate: day)
+        let hidden = store.createItem(title: "乙", dayDate: day, afterItem: a)
+        let c = store.createItem(title: "丙", dayDate: day, afterItem: hidden)
+        let tail = store.createItem(title: "丁", dayDate: day, afterItem: c)
+        hidden.isCompleted = true
+        tail.isCompleted = true
+        let section = TodoEditorSectionSnapshot(
+            section: DaySection(date: day), items: store.items(for: day), selectionManager: selectionManager
+        )
+        let actions = makeModule(store: store).editorEntry.navigatingVisibleRows(in: [section.hidingCompleted()])
+        selectionManager.configureSelection(focusedItemId: .some(a.id), selectedItemIds: [a.id])
+        store.undoManager.clear()
+        actions.moveFocus(a.id, .down, 1, 18)
+        XCTAssertEqual(selectionManager.focusedItemId, c.id)
+        XCTAssertEqual(selectionManager.preferredHorizontalOffset, 18)
+        actions.moveFocus(c.id, .down, 1, 18)
+        XCTAssertEqual(selectionManager.focusedItemId, c.id)
+        actions.moveFocus(c.id, .up, 0, 0)
+        XCTAssertEqual(selectionManager.focusedItemId, a.id)
+        XCTAssertEqual(selectionManager.cursorPosition, 0)
+        XCTAssertFalse(store.canUndo)
+        makeModule(store: store).editorEntry.moveFocus(a.id, .down, 0, nil)
+        XCTAssertEqual(selectionManager.focusedItemId, hidden.id)
+    }
+
     private func date(year: Int, month: Int, day: Int) -> Date {
         var components = DateComponents()
         components.calendar = Calendar.current

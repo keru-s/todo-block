@@ -93,11 +93,11 @@ final class TodoEditorSectionView: NSView {
         self.snapshot = snapshot
 
         titleButton.isEnabled = snapshot.editableDate != nil
-            && editorEntry.access.isEditable && !snapshot.items.isEmpty
+            && editorEntry.access.isEditable && !snapshot.allItems.isEmpty
         header.apply(snapshot)
         titleButton.toolTip = if !editorEntry.access.isEditable {
             "只读列表"
-        } else if snapshot.editableDate != nil && snapshot.items.isEmpty {
+        } else if snapshot.editableDate != nil && snapshot.allItems.isEmpty {
             "添加待办后即可更改日期"
         } else {
             nil
@@ -105,7 +105,7 @@ final class TodoEditorSectionView: NSView {
 
         if snapshot.items.isEmpty {
             removeRows(except: [])
-            if snapshot.allowsAdding {
+            if snapshot.allowsAdding && snapshot.allItems.isEmpty {
                 emptyButton.isEnabled = editorEntry.access.isEditable
                 emptyButton.toolTip = editorEntry.access.isEditable ? nil : "只读列表"
                 moveArrangedSubview(emptyButton, to: 1)
@@ -120,7 +120,6 @@ final class TodoEditorSectionView: NSView {
         removeRows(except: nextIds)
 
         var nextRowsById: [UUID: TodoEditorRowView] = [:]
-        let guides = snapshot.continuingIndentGuides
         for (offset, item) in snapshot.items.enumerated() {
             let existingRowView = rowViewsById[item.id]
             let rowView = existingRowView
@@ -128,8 +127,7 @@ final class TodoEditorSectionView: NSView {
             configureRow?(rowView)
             rowView.apply(
                 snapshot: item,
-                isUrgent: snapshot.destination == .longTerm(isUrgent: true),
-                continuingIndentGuides: guides[offset]
+                isUrgent: snapshot.destination == .longTerm(isUrgent: true)
             )
             moveArrangedSubview(rowView, to: offset + 1)
             if rowWidthConstraintsById[item.id] == nil {
@@ -203,7 +201,7 @@ final class TodoEditorSectionView: NSView {
     @objc private func showDatePicker() {
         guard editorEntry.access.isEditable,
               let snapshot,
-              !snapshot.items.isEmpty,
+              !snapshot.allItems.isEmpty,
               let editableDate = snapshot.editableDate
         else { return }
         guard editorEntry.claimCurrentList() else { return }
@@ -263,19 +261,5 @@ final class TodoEditorSectionView: NSView {
         if removeFromSuperview {
             subview.removeFromSuperview()
         }
-    }
-}
-
-extension TodoEditorSectionSnapshot {
-    var continuingIndentGuides: [Set<Int>] {
-        var guides = Array(repeating: Set<Int>(), count: items.count)
-        var siblingLevels = Set<Int>()
-        for index in items.indices.reversed() {
-            let depth = items[index].indentLevel
-            siblingLevels = siblingLevels.filter { $0 <= depth }
-            guides[index] = siblingLevels
-            if depth > 0 { siblingLevels.insert(depth) }
-        }
-        return guides
     }
 }

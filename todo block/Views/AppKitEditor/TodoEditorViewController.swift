@@ -331,16 +331,18 @@ final class TodoEditorViewController: NSViewController {
                 indentLevel: $0.indentLevel
             )
         }
-        let canSubmitResolvedDrop = resolvedDrop.map(isDropStillAvailable) ?? false
+        let targetSection = resolvedDrop.flatMap { drop in
+            renderedSections.first { $0.destination.normalized == drop.destination.normalized }
+        }
         finishItemDrag(token: token)
 
         if let sidebarDestination {
             interactionEditorEntry.moveDraggedItemToSidebar(itemId, sidebarDestination)
-        } else if canSubmitResolvedDrop, let resolvedDrop {
+        } else if let targetSection, let resolvedDrop {
             interactionEditorEntry.moveDraggedItem(
                 itemId,
                 resolvedDrop.destination,
-                resolvedDrop.index,
+                targetSection.insertionIndex(forVisibleIndex: resolvedDrop.index, indentLevel: resolvedDrop.indentLevel),
                 resolvedDrop.indentLevel
             )
         }
@@ -838,12 +840,6 @@ final class TodoEditorViewController: NSViewController {
             return section.items[drop.index].id
         }
         return section.items.last?.id ?? section.id
-    }
-
-    private func isDropStillAvailable(_ drop: TodoEditorResolvedDrop) -> Bool {
-        renderedSections.contains { section in
-            section.destination.normalized == drop.destination.normalized
-        }
     }
 
     private func sectionSnapshot(at point: CGPoint) -> TodoEditorSectionSnapshot? {

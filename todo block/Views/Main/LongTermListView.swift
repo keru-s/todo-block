@@ -55,17 +55,12 @@ struct LongTermListView: View {
     }
 
     var body: some View {
-        TodoEditorRepresentable(
+        MainListEditor(
             sections: editorSections,
             emptyTitle: "暂无长期待办",
-            editorEntry: participation.editorEntry,
-            revealRequest: participation.visibleHistoryRevealRequest
-        )
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .overlay(alignment: .bottom) {
-            TodoListFeedbackToast(feedback: participation.feedback)
-                .padding(12)
-        }
+            participation: participation,
+            isActiveContext: isActiveContext
+        ) { EmptyView() }
         .onAppear {
             participation.appear(isActive: isActiveContext)
         }
