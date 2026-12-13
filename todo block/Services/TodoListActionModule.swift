@@ -6,6 +6,7 @@ enum TodoListActionRejection: Equatable {
     case openMainWindowForHistory
     case itemNoLongerAvailable
     case sectionDateOccupied
+    case hiddenChildBlocksDrop
 }
 
 enum TodoListActionResult: Equatable {
@@ -182,6 +183,9 @@ final class TodoListActionModule {
             },
             dropLayout: { [self] itemId, destination in
                 parentChildGroupMoveModule.dropLayout(draggedItemId: itemId, destination: destination)
+            },
+            reportDropRejection: { [feedbackPresenter] reason in
+                feedbackPresenter.consume(.rejected(reason))
             },
             toggleCompleted: { [self] itemId in
                 guard claimCurrentList() else { return }

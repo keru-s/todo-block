@@ -269,18 +269,19 @@ final class TodoEditorViewController: NSViewController {
         return token
     }
 
+    @discardableResult
     private func handleDragChanged(
         itemId: UUID,
         windowLocation: NSPoint,
         token: TodoEditorContinuousInteractionToken
-    ) {
+    ) -> TodoListActionRejection? {
         guard itemDragInteractionToken == token,
               continuousInteraction.accepts(
                   token: token,
                   itemId: itemId,
                   kind: .itemDrag
-        )
-        else { return }
+              )
+        else { return nil }
         _ = continuousInteraction.updateLocation(
             token: token,
             itemId: itemId,
@@ -300,7 +301,7 @@ final class TodoEditorViewController: NSViewController {
                 itemId: itemId
             )
         }
-        updateDrop(windowLocation: windowLocation, token: token)
+        return updateDrop(windowLocation: windowLocation, token: token)
     }
 
     private func handleDragEnded(
@@ -326,7 +327,8 @@ final class TodoEditorViewController: NSViewController {
             return
         }
 
-        handleDragChanged(
+        // 只有松手所在的落点可以给出提示，经过或离开时不保留拒绝原因。
+        let rejection = handleDragChanged(
             itemId: itemId,
             windowLocation: windowLocation,
             token: token
@@ -343,6 +345,8 @@ final class TodoEditorViewController: NSViewController {
 
         if let sidebarDestination {
             interactionEditorEntry.moveDraggedItemToSidebar(itemId, sidebarDestination)
+        } else if let rejection {
+            interactionEditorEntry.reportDropRejection(rejection)
         } else if let targetSection, let resolvedDrop {
             interactionEditorEntry.moveDraggedItem(
                 itemId,
@@ -779,22 +783,15 @@ final class TodoEditorViewController: NSViewController {
 
     private func updateDrop(
         windowLocation: NSPoint,
-        token: TodoEditorContinuousInteractionToken? = nil
-    ) {
-        if let token {
-            _ = continuousInteraction.updateLocation(
-                token: token,
-                itemId: continuousInteraction.activeState?.itemId,
-                location: windowLocation
-            )
-        }
+        token: TodoEditorContinuousInteractionToken
+    ) -> TodoListActionRejection? {
         let point = documentView.convert(windowLocation, from: nil)
         guard let section = sectionSnapshot(at: point),
               let sectionView = sectionViewsById[section.id]
         else {
             activeDrop = nil
             dropIndicatorView.hide()
-            return
+            return nil
         }
 
         // 同一目标列表内移动鼠标时复用纯值布局，松手时操作模块基于最新数据重新核对。
@@ -814,23 +811,24 @@ final class TodoEditorViewController: NSViewController {
         activeDrop = resolved
         var indicatorIndent = resolved.requestedIndentLevel
         if let layout = dropLayout?.layout {
-            guard let position = layout.position(
+            let decision = layout.decision(
                 before: section.sourceIndex(forVisibleIndex: resolved.index),
                 indentLevel: resolved.requestedIndentLevel
-            ), let root = position.indentLevels.first else {
+            )
+            guard case .place(let position) = decision, let root = position.indentLevels.first else {
                 // 离开编辑区可以回退；明确经过不可放置的行则撤回旧落点。
                 activeDrop = nil
-                if let token, continuousInteraction.targetSidebarDestination == nil {
+                if continuousInteraction.targetSidebarDestination == nil {
                     continuousInteraction.invalidateTarget(token: token)
                 }
                 dropIndicatorView.hide()
-                return
+                if case .blockedByHiddenChild = decision { return .hiddenChildBlocksDrop }
+                return nil
             }
             indicatorIndent = root
         }
 
-        if let token,
-           let itemId = continuousInteraction.activeState?.itemId,
+        if let itemId = continuousInteraction.activeState?.itemId,
            continuousInteraction.accepts(
                token: token,
                itemId: itemId,
@@ -855,6 +853,7 @@ final class TodoEditorViewController: NSViewController {
         } else {
             dropIndicatorView.hide()
         }
+        return nil
     }
 
     private func dropTargetItemId(

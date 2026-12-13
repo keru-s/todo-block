@@ -903,6 +903,21 @@ final class TodoListActionModuleEditorActionsTests: XCTestCase {
         XCTAssertFalse(store.canUndo)
     }
 
+    func testHiddenChildFeedbackRespectsListAccessAndLeavesSelectionAndHistoryAlone() {
+        let store = TodoStore.shared
+        _ = outline([(0, false), (1, false)], focus: 1)
+        let module = makeModule(store: store)
+        let selection = TodoSelectionState(selectionManager: selectionManager)
+        let entry = module.editorEntry.withBeforeExplicitAction { XCTFail("提示不应触发编辑收尾") }
+        let stale = entry.validating(actions: { false }, input: { true })
+        stale.reportDropRejection(.hiddenChildBlocksDrop)
+        XCTAssertNil(module.feedbackPresenter.feedback)
+        entry.reportDropRejection(.hiddenChildBlocksDrop)
+        XCTAssertEqual(module.feedbackPresenter.feedback?.message, "此处有隐藏的子项，试试向左拖动")
+        XCTAssertEqual(TodoSelectionState(selectionManager: selectionManager), selection)
+        XCTAssertFalse(store.canUndo)
+    }
+
     func testOvershootingASingleDropKeepsHiddenSiblingOrderAndRawIndentAcrossDays() throws {
         let store = TodoStore.shared
         let (source, section) = outline([(0, false)], focus: 0)

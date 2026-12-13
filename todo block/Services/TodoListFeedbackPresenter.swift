@@ -70,6 +70,8 @@ final class TodoListFeedbackPresenter {
             "这项待办已不存在"
         case .sectionDateOccupied:
             "该日期已有待办"
+        case .hiddenChildBlocksDrop:
+            "此处有隐藏的子项，试试向左拖动"
         }
     }
 

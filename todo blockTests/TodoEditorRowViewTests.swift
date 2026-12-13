@@ -403,6 +403,64 @@ final class TodoEditorRowViewTests: XCTestCase {
         XCTAssertEqual(submissions.first?.indentLevels, [1])
     }
 
+    func testHiddenChildFeedbackOnlyOnReleaseWithoutMovingOrReplayingTheLastDrop() throws {
+        let items = [0, 1, 1, 0, 1, 2, 0].enumerated().map { index, level in
+            TodoItem(title: "\(index)", isCompleted: index == 2, indentLevel: level)
+        }
+        let section = TodoEditorSectionSnapshot(
+            section: DaySection(), items: items, selectionManager: SelectionManager()
+        ).hidingCompleted()
+        let snapshots = items.map(TodoItemSnapshot.init)
+        let layout = try XCTUnwrap(TodoGroupDropLayout(
+            draggedItemId: items[5].id, selectedItemIds: [items[5].id, items[6].id],
+            source: snapshots, destination: snapshots, hidingCompleted: true
+        ))
+        var rejections: [TodoListActionRejection] = []
+        var moves = 0
+        let entry = makeEntry(
+            dropLayout: { _, _ in layout },
+            reportDropRejection: { rejections.append($0) },
+            moveDraggedItem: { _, _, _, _ in moves += 1 }
+        )
+        let controller = TodoEditorViewController()
+        controller.update(sections: [section], emptyTitle: "", editorEntry: entry)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 480, height: 460), styleMask: [], backing: .buffered, defer: false
+        )
+        window.contentView = controller.view
+        controller.view.layoutSubtreeIfNeeded()
+        let group = try XCTUnwrap(firstSubview(of: TodoEditorSectionView.self, in: controller.view))
+        let stack = try XCTUnwrap(firstSubview(of: NSStackView.self, in: group))
+        let rows = stack.arrangedSubviews.compactMap { $0 as? TodoEditorRowView }
+        guard rows.count == 6 else { return XCTFail("已完成的第 3 行应隐藏") }
+        let handle = try XCTUnwrap(firstSubview(of: TodoEditorDragHandleView.self, in: rows[4]))
+        let grab = handle.convert(NSPoint(x: handle.bounds.midX, y: handle.bounds.midY), to: nil)
+        let row = rows[2].convert(rows[2].bounds, to: nil)
+        let blocked = NSPoint(x: row.minX + 21 + 2 * TodoDesignTokens.indentWidth, y: row.maxY - 4)
+        let allowed = NSPoint(x: blocked.x - TodoDesignTokens.indentWidth, y: blocked.y)
+
+        // 经过有效位置后，隐藏分支会挡住两组待办。拖出编辑区时不应重放或提示。
+        handle.mouseDown(with: try mouseEvent(type: .leftMouseDown, location: grab))
+        handle.mouseDragged(with: try mouseEvent(type: .leftMouseDragged, location: allowed))
+        handle.mouseDragged(with: try mouseEvent(type: .leftMouseDragged, location: blocked))
+        handle.mouseUp(with: try mouseEvent(type: .leftMouseUp, location: NSPoint(x: -50, y: row.midY)))
+        XCTAssertTrue(rejections.isEmpty)
+        XCTAssertEqual(moves, 0)
+
+        handle.mouseDown(with: try mouseEvent(type: .leftMouseDown, location: grab))
+        handle.mouseDragged(with: try mouseEvent(type: .leftMouseDragged, location: blocked))
+        XCTAssertTrue(rejections.isEmpty)
+        handle.mouseUp(with: try mouseEvent(type: .leftMouseUp, location: blocked))
+        XCTAssertEqual(rejections, [.hiddenChildBlocksDrop])
+        XCTAssertEqual(moves, 0)
+
+        handle.mouseDown(with: try mouseEvent(type: .leftMouseDown, location: grab))
+        handle.mouseDragged(with: try mouseEvent(type: .leftMouseDragged, location: blocked))
+        handle.mouseUp(with: try mouseEvent(type: .leftMouseUp, location: allowed))
+        XCTAssertEqual(rejections, [.hiddenChildBlocksDrop])
+        XCTAssertEqual(moves, 1)
+    }
+
     func testControllerAccessChangeInterruptsItemDragAndIgnoresLateEnd() throws {
         let item = TodoItem(title: "权限中断")
         let section = TodoEditorSectionSnapshot(
@@ -1321,6 +1379,7 @@ final class TodoEditorRowViewTests: XCTestCase {
         deletePressed: @escaping (UUID, TodoTextSelection) -> Bool = { _, _ in false },
         prepareItemDrag: @escaping (UUID) -> Bool = { _ in true },
         dropLayout: @escaping (UUID, TodoDropDestination) -> TodoGroupDropLayout? = { _, _ in nil },
+        reportDropRejection: @escaping (TodoListActionRejection) -> Void = { _ in },
         toggleCompleted: @escaping (UUID) -> Void = { _ in },
         indent: @escaping (UUID) -> Void = { _ in },
         outdent: @escaping (UUID) -> Void = { _ in },
@@ -1350,6 +1409,7 @@ final class TodoEditorRowViewTests: XCTestCase {
             deletePressed: deletePressed,
             prepareItemDrag: prepareItemDrag,
             dropLayout: dropLayout,
+            reportDropRejection: reportDropRejection,
             toggleCompleted: toggleCompleted,
             indent: indent,
             outdent: outdent,
