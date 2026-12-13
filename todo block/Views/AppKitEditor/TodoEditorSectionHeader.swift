@@ -21,7 +21,7 @@ final class TodoEditorSectionHeader: NSStackView {
         titleButton.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         subtitle.textColor = TodoDesignTokens.muted
         subtitle.lineBreakMode = .byTruncatingTail
-        subtitle.setContentCompressionResistancePriority(.init(200), for: .horizontal)
+        subtitle.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
         progress.font = .monospacedDigitSystemFont(
             ofSize: NSFont.preferredFont(forTextStyle: .callout).pointSize, weight: .regular
         )

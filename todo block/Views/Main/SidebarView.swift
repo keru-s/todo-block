@@ -101,56 +101,44 @@ struct SidebarView: View {
                     select: select
                 )
                 .selectionDisabled()
-                .anchorPreference(key: SidebarContentEnd.self, value: .bounds) { showsMonths ? nil : $0 }
-            }
-
-            if showsMonths {
-                ForEach(groups, id: \.year) { yearGroup in
-                    Section {
-                        ForEach(yearGroup.months, id: \.self) { month in
-                            let destination = SidebarDestination.month(year: yearGroup.year, month: month)
-                            SidebarDropTargetRow(destination: destination, dragSession: dragSession) {
-                                SidebarRow(
-                                    symbol: "calendar",
-                                    title: "\(month) 月",
-                                    isSelected: selectedDestination == destination
-                                )
-                            }
-                            .tag(destination)
-                            .anchorPreference(key: SidebarContentEnd.self, value: .bounds) {
-                                destination == months.last ? $0 : nil
-                            }
-                        }
-                    } header: {
-                        Text(verbatim: "\(yearGroup.year) 年")
-                            .font(.caption)
-                            .foregroundStyle(TodoDesignTokens.secondaryText)
-                    }
-                }
+                .anchorPreference(key: SidebarContentEnd<SidebarMonthSwitcher>.self, value: .bounds) { $0 }
             }
         }
         .listStyle(.sidebar)
         .scrollContentBackground(.hidden)
-        .backgroundPreferenceValue(SidebarContentEnd.self) { lastRow in
+        .overlayPreferenceValue(SidebarContentEnd<SidebarMonthSwitcher>.self) { switcher in
             GeometryReader { geometry in
-                if let lastRow {
-                    let top = geometry[lastRow].maxY
-                    VStack(spacing: 0) {
+                if let switcher {
+                    let top = geometry[switcher].maxY
+                    ZStack(alignment: .top) {
+                        SidebarMonthList(
+                            groups: groups, lastMonth: months.last,
+                            selectedDestination: selectedDestination, dragSession: dragSession,
+                            select: select
+                        )
+                        .padding(.top, 16)
+                        .opacity(showsMonths ? 1 : 0)
+                        .disabled(!showsMonths)
+                        .allowsHitTesting(showsMonths)
+                        .accessibilityHidden(!showsMonths)
+
                         if !showsMonths, case let .month(year, month) = calendarMonth {
-                            SidebarCalendar(
-                                year: year, month: month,
-                                markedDates: allSections.map(\.date),
-                                isActive: selectedDestination != .longTerm
-                            )
+                            VStack(spacing: 0) {
+                                SidebarCalendar(
+                                    year: year, month: month,
+                                    markedDates: allSections.map(\.date),
+                                    isActive: selectedDestination != .longTerm
+                                )
+                                SidebarWaterlight()
+                            }
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
                         }
-                        SidebarWaterlight()
                     }
                     .frame(height: max(0, geometry.size.height - top), alignment: .top)
                     .offset(y: top)
                 }
             }
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
         }
         .background(Color(nsColor: TodoDesignTokens.sidebar).ignoresSafeArea())
         .frame(minWidth: 150)
@@ -163,7 +151,59 @@ struct SidebarView: View {
     }
 }
 
-private struct SidebarContentEnd: PreferenceKey {
+private struct SidebarMonthList: View {
+    let groups: [(year: Int, months: [Int])]
+    let lastMonth: SidebarDestination?
+    let selectedDestination: SidebarDestination
+    let dragSession: TodoEditorDragSession
+    let select: (SidebarDestination) -> Void
+
+    var body: some View {
+        List(selection: Binding<SidebarDestination?>(
+            get: { nil },
+            set: { if let value = $0 { select(value) } }
+        )) {
+            ForEach(groups, id: \.year) { group in
+                Section {
+                    ForEach(group.months, id: \.self) { month in
+                        let destination = SidebarDestination.month(year: group.year, month: month)
+                        SidebarDropTargetRow(destination: destination, dragSession: dragSession) {
+                            SidebarRow(
+                                symbol: "calendar",
+                                title: "\(month) 月",
+                                isSelected: selectedDestination == destination
+                            )
+                        }
+                        .tag(destination)
+                        .anchorPreference(key: SidebarContentEnd<SidebarRow>.self, value: .bounds) {
+                            destination == lastMonth ? $0 : nil
+                        }
+                    }
+                } header: {
+                    Text(verbatim: "\(group.year) 年")
+                        .font(.caption)
+                        .foregroundStyle(TodoDesignTokens.secondaryText)
+                }
+            }
+        }
+        .listStyle(.sidebar)
+        .scrollContentBackground(.hidden)
+        .backgroundPreferenceValue(SidebarContentEnd<SidebarRow>.self) { lastRow in
+            GeometryReader { geometry in
+                if let lastRow {
+                    let top = geometry[lastRow].maxY
+                    SidebarWaterlight()
+                        .frame(height: max(0, geometry.size.height - top))
+                        .offset(y: top)
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+}
+
+private struct SidebarContentEnd<Row>: PreferenceKey {
     static var defaultValue: Anchor<CGRect>? { nil }
 
     static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
@@ -219,6 +259,7 @@ private struct SidebarDropFrameReader: NSViewRepresentable {
 
 @MainActor
 final class SidebarDropFrameView: NSView {
+    private static var owners: [SidebarDestination: ObjectIdentifier] = [:]
     var destination: SidebarDestination?
     var dragSession: TodoEditorDragSession?
     private var registeredDestination: SidebarDestination?
@@ -260,8 +301,13 @@ final class SidebarDropFrameView: NSView {
         }
 
         let frameInWindow = convert(visibleRect, to: nil)
+        if let owner = Self.owners[destination], owner != ObjectIdentifier(self),
+           registeredDestination == destination || frameInWindow.isEmpty {
+            return
+        }
         let originInScreen = window.convertPoint(toScreen: frameInWindow.origin)
         let frameInScreen = CGRect(origin: originInScreen, size: frameInWindow.size)
+        Self.owners[destination] = ObjectIdentifier(self)
         dragSession.registerSidebarTarget(destination, frame: frameInScreen)
         registeredDestination = destination
         registeredDragSession = dragSession
@@ -331,7 +377,10 @@ final class SidebarDropFrameView: NSView {
 
     private func unregisterCurrentTarget() {
         guard let registeredDestination else { return }
-        registeredDragSession?.unregisterSidebarTarget(registeredDestination)
+        if Self.owners[registeredDestination] == ObjectIdentifier(self) {
+            Self.owners[registeredDestination] = nil
+            registeredDragSession?.unregisterSidebarTarget(registeredDestination)
+        }
         self.registeredDestination = nil
         registeredDragSession = nil
     }

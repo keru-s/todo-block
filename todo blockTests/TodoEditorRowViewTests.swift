@@ -1067,6 +1067,20 @@ final class TodoEditorRowViewTests: XCTestCase {
         XCTAssertEqual(snapshot.continuingIndentGuides, [[], [1], [1, 2], [1, 2], [1], [], [], []])
     }
 
+    func testNarrowHeaderKeepsTheDateVisibleNextToALongCustomTitle() throws {
+        let day = DaySection(date: .now, title: String(repeating: "很长的分组名称", count: 10))
+        let snapshot = TodoEditorSectionSnapshot(
+            section: day, items: [TodoItem(title: "校对", dayDate: day.date)], selectionManager: SelectionManager()
+        )
+        let header = TodoEditorSectionHeader(frame: NSRect(x: 0, y: 0, width: 285, height: 30))
+        header.apply(snapshot)
+        header.layoutSubtreeIfNeeded()
+        let date = try XCTUnwrap(header.arrangedSubviews.compactMap { $0 as? NSTextField }.first)
+        XCTAssertGreaterThanOrEqual(date.frame.width, date.intrinsicContentSize.width - 1)
+        XCTAssertGreaterThan(header.titleButton.frame.width, 40)
+        XCTAssertEqual(header.titleButton.title, day.title)
+    }
+
     func testScheduledHeaderPreservesCustomTitleAndDateChangeAvailability() throws {
         let day = DaySection(date: .now, title: "出行计划")
         let selection = SelectionManager()

@@ -85,6 +85,43 @@ final class TodoEditorDropResolverTests: XCTestCase {
     }
 
     @MainActor
+    func testReplacingMonthRowDoesNotInvalidateTheNewDropTarget() throws {
+        let session = TodoEditorDragSession.shared
+        let destination = SidebarDestination.month(year: 2026, month: 11)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 220, height: 200),
+            styleMask: [], backing: .buffered, defer: false
+        )
+        let container = try XCTUnwrap(window.contentView)
+        func attach(at origin: CGFloat) -> SidebarDropFrameView {
+            let row = SidebarDropFrameView(frame: NSRect(x: 0, y: origin, width: 200, height: 44))
+            row.destination = destination
+            row.dragSession = session
+            container.addSubview(row)
+            return row
+        }
+
+        let oldRow = attach(at: 20)
+        let replacement = attach(at: 90)
+        defer {
+            session.end()
+            replacement.removeFromSuperview()
+        }
+        let point = window.convertPoint(toScreen: NSPoint(x: 12, y: 110))
+        session.begin(itemId: UUID(), screenLocation: point)
+        XCTAssertEqual(session.hoveredSidebarDestination, destination)
+        oldRow.setFrameOrigin(NSPoint(x: 0, y: 10))
+        session.update(screenLocation: point)
+        XCTAssertEqual(session.hoveredSidebarDestination, destination)
+        oldRow.removeFromSuperview()
+        XCTAssertEqual(session.hoveredSidebarDestination, destination)
+        session.update(screenLocation: point)
+        XCTAssertEqual(session.hoveredSidebarDestination, destination)
+        replacement.removeFromSuperview()
+        XCTAssertNil(session.hoveredSidebarDestination)
+    }
+
+    @MainActor
     func testSidebarTargetFollowsItsVisibleRowAfterScrollAndRelayout() {
         let session = TodoEditorDragSession.shared
         let destination = SidebarDestination.month(year: 2026, month: 5)
