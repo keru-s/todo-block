@@ -1249,7 +1249,7 @@ final class TodoEditorRowViewTests: XCTestCase {
             deletePressed: deletePressed,
             prepareItemDrag: prepareItemDrag,
             toggleCompleted: toggleCompleted,
-            indent: indent,
+            indent: { id, _ in indent(id) },
             outdent: outdent,
             moveFocus: moveFocus,
             moveItemByKeyboard: moveItemByKeyboard,

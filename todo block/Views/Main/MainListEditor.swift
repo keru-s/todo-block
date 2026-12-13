@@ -56,10 +56,8 @@ extension SelectionManager {
     /// 不干预其他月份暂存的选区。只移除当前列表中确实被隐藏的行。
     func excludingHiddenRows(in sections: [TodoEditorSectionSnapshot]) -> TodoSelectionState? {
         guard !selectedItemIds.isEmpty || focusedItemId != nil || lastSelectedId != nil else { return nil }
-        let filtered = sections.filter { $0.allItems.count != $0.items.count }
-        guard !filtered.isEmpty else { return nil }
-        let hidden = Set(filtered.flatMap { $0.allItems.map(\.id) })
-            .subtracting(filtered.flatMap { $0.items.map(\.id) })
+        let hidden = sections.hiddenItemIDs
+        guard !hidden.isEmpty else { return nil }
         let remaining = selectedItemIds.subtracting(hidden)
         let focus = focusedItemId.flatMap { hidden.contains($0) ? nil : $0 }
         let anchor = lastSelectedId.flatMap { hidden.contains($0) ? nil : $0 }

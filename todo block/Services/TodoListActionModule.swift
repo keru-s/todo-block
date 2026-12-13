@@ -184,12 +184,12 @@ final class TodoListActionModule {
                 guard claimCurrentList() else { return }
                 _ = toggleCompleted(itemId: itemId)
             },
-            indent: { [self] itemId in
+            indent: { [self] itemId, hiddenIDs in
                 guard claimCurrentList(),
                       let item = self.store.todoItemsCache[itemId]
                 else { return }
                 prepareForExternalAction()
-                store.indentItem(item, selectionManager: selectionManager)
+                store.indentItem(item, skipping: hiddenIDs, selectionManager: selectionManager)
             },
             outdent: { [self] itemId in
                 guard claimCurrentList(),

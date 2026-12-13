@@ -537,8 +537,12 @@ extension TodoStore {
         )
     }
 
-    func indentItem(_ item: TodoItem, selectionManager: SelectionManager? = nil) {
-        changeIndent(of: item, requestedDelta: 1, selectionManager: selectionManager)
+    func indentItem(
+        _ item: TodoItem,
+        skipping hiddenIDs: Set<UUID> = [],
+        selectionManager: SelectionManager? = nil
+    ) {
+        changeIndent(of: item, requestedDelta: 1, skipping: hiddenIDs, selectionManager: selectionManager)
     }
 
     func outdentItem(_ item: TodoItem, selectionManager: SelectionManager? = nil) {
@@ -548,6 +552,7 @@ extension TodoStore {
     private func changeIndent(
         of item: TodoItem,
         requestedDelta: Int,
+        skipping hiddenIDs: Set<UUID> = [],
         selectionManager: SelectionManager?
     ) {
         let destinationItems = items(in: destination(for: item))
@@ -570,8 +575,34 @@ extension TodoStore {
 
         let blockItems = block.range.map { destinationItems[$0] }
         let oldSnapshots = blockItems.map { TodoItemSnapshot(from: $0) }
-        let newSnapshots = oldSnapshots.enumerated().map { offset, snapshot in
+        var newSnapshots = oldSnapshots.enumerated().map { offset, snapshot in
             snapshot.replacing(indentLevel: blockIndentLevels[offset] + appliedDelta)
+        }
+        if !hiddenIDs.isEmpty {
+            // 连按 Tab 时视图可能尚未刷新。只从视图接收隐藏范围，父项按当前层级查找。
+            guard !hiddenIDs.contains(item.id) else { return }
+            let preceding = destinationItems[..<itemIndex]
+            let lastVisible = preceding.lastIndex { !hiddenIDs.contains($0.id) }
+            let gap = preceding[(lastVisible.map { $0 + 1 } ?? 0)...]
+            if let target = gap.firstIndex(where: { $0.indentLevel <= item.indentLevel }) {
+                guard let lastVisible,
+                      let parent = preceding[...lastVisible].last(where: { $0.indentLevel <= item.indentLevel }),
+                      parent.indentLevel == item.indentLevel, !parent.isCompleted,
+                      gap.allSatisfy(\.isCompleted)
+                else { return }
+
+                // 在可见父项已有的子项之后、隐藏分支之前插入整组，共用一次缩进的选区和历史。
+                let lower = preceding[target - 1].sortOrder
+                let upper = preceding[target].sortOrder
+                let step = (upper - lower) / Double(newSnapshots.count + 1)
+                var previous = lower
+                for index in newSnapshots.indices {
+                    let order = lower + Double(index + 1) * step
+                    guard previous < order, order < upper else { return }
+                    newSnapshots[index] = newSnapshots[index].replacing(sortOrder: order)
+                    previous = order
+                }
+            }
         }
         let selectionTransitions: [TodoSelectionTransition] = selectionManager.map { manager in
             let state = TodoSelectionState(selectionManager: manager)

@@ -398,6 +398,157 @@ final class TodoListActionModuleEditorActionsTests: XCTestCase {
         XCTAssertEqual(selectionManager.focusedItemId, hidden.id)
     }
 
+    func testFilteredTabIndentsUnderVisibleSiblingAndUndoesAsOneEdit() {
+        let store = TodoStore.shared
+        let (items, section) = tabList([(0, false), (1, false), (1, true), (1, false), (0, false)], focus: 3)
+        let actions = makeModule(store: store).editorEntry.navigatingVisibleRows(in: [section.hidingCompleted()])
+        let original = items.map(\.id)
+        let selection = TodoSelectionState(selectionManager: selectionManager)
+        let hidden = TodoItemSnapshot(from: items[2])
+
+        actions.indent(items[3].id)
+
+        let order = [0, 1, 3, 2, 4].map { original[$0] }
+        let moved = store.items(in: section.destination)
+        XCTAssertEqual(moved.map(\.id), order)
+        XCTAssertEqual(moved.map(\.indentLevel), [0, 1, 2, 1, 0])
+        XCTAssertTrue(hidden.matchesUserState(of: items[2]))
+        XCTAssertEqual(TodoSelectionState(selectionManager: selectionManager), selection)
+        let filtered = TodoEditorSectionSnapshot(
+            section: DaySection(date: items[0].dayDate), items: moved, selectionManager: selectionManager
+        ).hidingCompleted()
+        XCTAssertEqual(filtered.items.map(\.id), [0, 1, 3, 4].map { original[$0] })
+
+        XCTAssertTrue(store.undo())
+        XCTAssertEqual(store.items(in: section.destination).map(\.id), original)
+        XCTAssertEqual(items.map(\.indentLevel), [0, 1, 1, 1, 0])
+        XCTAssertFalse(store.canUndo)
+        XCTAssertTrue(store.redo())
+        XCTAssertEqual(store.items(in: section.destination).map(\.id), order)
+        XCTAssertEqual(TodoSelectionState(selectionManager: selectionManager), selection)
+    }
+
+    func testFilteredTabPreservesSelectedTextAcrossUndoAndRedo() {
+        let store = TodoStore.shared
+        let (items, section) = tabList([(0, false), (0, true), (0, false)], focus: 2, title: "布置设计海报")
+        selectionManager.configureSelection(cursorPosition: 1, textSelectionLength: 2)
+        let expected = TodoSelectionState(selectionManager: selectionManager)
+        let actions = makeModule(store: store).editorEntry.navigatingVisibleRows(in: [section.hidingCompleted()])
+
+        actions.indent(items[2].id)
+
+        XCTAssertEqual(store.items(in: section.destination).map(\.id), [items[0].id, items[2].id, items[1].id])
+        XCTAssertEqual(TodoSelectionState(selectionManager: selectionManager), expected)
+        XCTAssertTrue(store.undo())
+        XCTAssertEqual(TodoSelectionState(selectionManager: selectionManager), expected)
+        XCTAssertTrue(store.redo())
+        XCTAssertEqual(TodoSelectionState(selectionManager: selectionManager), expected)
+    }
+
+    func testConsecutiveFilteredTabsUseCurrentLevelsBeforeTheNextRender() {
+        let store = TodoStore.shared
+        let (items, section) = tabList([(0, false), (1, true), (0, false)], focus: 2)
+        let actions = makeModule(store: store).editorEntry.navigatingVisibleRows(in: [section.hidingCompleted()])
+
+        actions.indent(items[2].id)
+        actions.indent(items[2].id)
+
+        XCTAssertEqual(items.map(\.indentLevel), [0, 1, 1])
+        XCTAssertEqual(store.items(in: section.destination).map(\.id), items.map(\.id))
+        XCTAssertTrue(store.undo())
+        XCTAssertEqual(items.map(\.indentLevel), [0, 1, 0])
+        XCTAssertFalse(store.canUndo)
+    }
+
+    func testConsecutiveFilteredTabsCanReachAVisibleParentPastAHiddenBranch() {
+        let store = TodoStore.shared
+        let (items, section) = tabList([(0, false), (1, false), (1, true), (0, false)], focus: 3)
+        let actions = makeModule(store: store).editorEntry.navigatingVisibleRows(in: [section.hidingCompleted()])
+
+        actions.indent(items[3].id)
+        actions.indent(items[3].id)
+
+        XCTAssertEqual(store.items(in: section.destination).map(\.id), [0, 1, 3, 2].map { items[$0].id })
+        XCTAssertEqual(items.map(\.indentLevel), [0, 1, 1, 2])
+        XCTAssertTrue(store.undo())
+        XCTAssertEqual(store.items(in: section.destination).map(\.id), items.map(\.id))
+        XCTAssertEqual(items.map(\.indentLevel), [0, 1, 1, 1])
+        XCTAssertTrue(store.undo())
+        XCTAssertFalse(store.canUndo)
+    }
+
+    func testFilteredTabWithoutVisibleSiblingDoesNotRevealAHiddenParent() {
+        let store = TodoStore.shared
+        let (items, section) = tabList([(0, true), (0, false), (1, true), (1, false)], focus: 3)
+        let actions = makeModule(store: store).editorEntry.navigatingVisibleRows(in: [section.hidingCompleted()])
+        actions.indent(items[3].id)
+        selectionManager.restore(TodoSelectionState(focusing: items[1].id))
+        actions.indent(items[1].id)
+        XCTAssertEqual(store.items(in: section.destination).map(\.id), items.map(\.id))
+        XCTAssertEqual(items.map(\.indentLevel), [0, 0, 1, 1])
+        XCTAssertFalse(store.canUndo)
+    }
+
+    func testFilteredTabMovesLongTermSubtreePastHiddenSiblingsButAfterExistingChildren() {
+        let store = TodoStore.shared
+        let (items, section) = tabList([
+            (0, false), (1, true), (0, true), (1, true), (0, true), (0, false), (1, false), (2, true), (0, false)
+        ], focus: 5, kind: .longTermImportant)
+        let actions = makeModule(store: store).editorEntry.navigatingVisibleRows(in: [section.hidingCompleted()])
+        actions.indent(items[5].id)
+
+        let moved = store.items(in: section.destination)
+        XCTAssertEqual(moved.map(\.id), [0, 1, 5, 6, 7, 2, 3, 4, 8].map { items[$0].id })
+        XCTAssertEqual(moved.map(\.indentLevel), [0, 1, 1, 2, 3, 0, 1, 0, 0])
+        XCTAssertEqual(moved.filter(\.isCompleted).map(\.id), [1, 7, 2, 3, 4].map { items[$0].id })
+        XCTAssertTrue(store.undo())
+        XCTAssertEqual(store.items(in: section.destination).map(\.id), items.map(\.id))
+        XCTAssertFalse(store.canUndo)
+    }
+
+    func testFilteredTabRespectsMaxDepthOfEntireSubtree() {
+        let store = TodoStore.shared
+        let (items, section) = tabList([
+            (0, false), (0, true), (0, false), (1, false), (2, false), (3, false), (4, true)
+        ], focus: 2)
+        let actions = makeModule(store: store).editorEntry.navigatingVisibleRows(in: [section.hidingCompleted()])
+        actions.indent(items[2].id)
+        XCTAssertEqual(store.items(in: section.destination).map(\.id), items.map(\.id))
+        XCTAssertEqual(items.map(\.indentLevel), [0, 0, 0, 1, 2, 3, 4])
+        XCTAssertFalse(store.canUndo)
+    }
+
+    func testTabKeepsOriginalOrderWhenThePrecedingCompletedItemIsShown() {
+        let store = TodoStore.shared
+        let (items, section) = tabList([(0, false), (0, true), (0, false)], focus: 2)
+        let actions = makeModule(store: store).editorEntry
+        actions.indent(items[2].id)
+        XCTAssertEqual(store.items(in: section.destination).map(\.id), items.map(\.id))
+        XCTAssertEqual(items.map(\.indentLevel), [0, 0, 1])
+        XCTAssertTrue(store.undo())
+        XCTAssertEqual(items.map(\.indentLevel), [0, 0, 0])
+    }
+
+    private func tabList(
+        _ rows: [(level: Int, done: Bool)], focus: Int, kind: TodoContainerKind = .scheduled, title: String = ""
+    ) -> ([TodoItem], TodoEditorSectionSnapshot) {
+        let store = TodoStore.shared
+        let day = date(year: 2026, month: 5, day: 31)
+        var items: [TodoItem] = []
+        for (index, row) in rows.enumerated() {
+            items.append(store.createItem(
+                title: index == focus ? title : "待办 \(index)", isCompleted: row.done, dayDate: day,
+                afterItem: items.last, indentLevel: row.level, containerKind: kind
+            ))
+        }
+        selectionManager.restore(TodoSelectionState(focusing: items[focus].id))
+        store.undoManager.clear()
+        return (items, TodoEditorSectionSnapshot(
+            id: UUID(), title: "样例", destination: store.destination(for: items[focus]),
+            items: items.map { TodoEditorItemSnapshot(item: $0, selectionManager: selectionManager) }
+        ))
+    }
+
     private func date(year: Int, month: Int, day: Int) -> Date {
         var components = DateComponents()
         components.calendar = Calendar.current

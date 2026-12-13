@@ -78,6 +78,14 @@ struct TodoEditorSectionSnapshot: Equatable, Identifiable {
     }
 }
 
+extension Collection where Element == TodoEditorSectionSnapshot {
+    var hiddenItemIDs: Set<UUID> {
+        let filtered = filter { $0.allItems.count != $0.items.count }
+        return Set(filtered.flatMap { $0.allItems.map(\.id) })
+            .subtracting(filtered.flatMap { $0.items.map(\.id) })
+    }
+}
+
 struct TodoEditorItemSnapshot: Equatable, Identifiable {
     let id: UUID
     let title: String
