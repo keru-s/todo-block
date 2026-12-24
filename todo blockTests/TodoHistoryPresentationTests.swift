@@ -362,12 +362,7 @@ final class TodoHistoryPresentationTests: XCTestCase {
         XCTAssertTrue(store.canRedo)
 
         let selectionManager = SelectionManager()
-        selectionManager.handleSelect(
-            item: item,
-            allItems: [item],
-            shiftPressed: false,
-            cursorPosition: 0
-        )
+        selectionManager.handleSelect(item: item, cursorPosition: 0)
         claimList(scope: .longTerm)
         claimList(scope: .today)
 

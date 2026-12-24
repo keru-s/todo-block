@@ -138,14 +138,8 @@ final class SelectionManager {
 
     // MARK: - 选择逻辑
 
-    /// 处理点击选择
-    /// - Parameters:
-    ///   - item: 被点击的待办事项
-    ///   - allItems: 当前视图上下文中展示的所有待办事项（有序）
-    ///   - shiftPressed: 是否按下了 Shift 键
-    ///   - isCommandPressed: 是否按下了 Command 键 (预留)
     func handleSelect(
-        item: TodoItem, allItems: [TodoItem], shiftPressed: Bool, cursorPosition: Int? = nil
+        item: TodoItem, extendingIn ids: [UUID]? = nil, cursorPosition: Int? = nil
     ) {
         isDragSelecting = false
         dragAnchorId = nil
@@ -158,18 +152,10 @@ final class SelectionManager {
             textSelectionLength = 0
         }
 
-        if shiftPressed, let lastId = lastSelectedId {
-            // Shift 范围选择
-            if let startIndex = allItems.firstIndex(where: { $0.id == lastId }),
-                let endIndex = allItems.firstIndex(where: { $0.id == item.id })
-            {
-                let range = min(startIndex, endIndex)...max(startIndex, endIndex)
-                for i in range {
-                    selectedItemIds.insert(allItems[i].id)
-                }
-            }
+        if let ids, let lastId = lastSelectedId,
+           let start = ids.firstIndex(of: lastId), let end = ids.firstIndex(of: item.id) {
+            selectedItemIds.formUnion(ids[min(start, end)...max(start, end)])
         } else {
-            // 单选
             selectedItemIds = [item.id]
             lastSelectedId = item.id
         }
@@ -179,7 +165,7 @@ final class SelectionManager {
     }
 
     /// 长按开始：以当前 item 为锚点开始连续多选
-    func beginDragSelection(item: TodoItem, allItems: [TodoItem], cursorPosition: Int? = nil) {
+    func beginDragSelection(item: TodoItem, cursorPosition: Int? = nil) {
         if dragSelectionBefore == nil {
             dragSelectionBefore = TodoSelectionState(selectionManager: self)
         }
@@ -200,15 +186,15 @@ final class SelectionManager {
     }
 
     /// 长按拖拽更新：按锚点与当前命中项形成连续范围
-    func updateDragSelection(to item: TodoItem, allItems: [TodoItem]) {
+    func updateDragSelection(to item: TodoItem, orderedIDs: [UUID]) {
         guard isDragSelecting, let anchorId = dragAnchorId else { return }
         guard
-            let anchorIndex = allItems.firstIndex(where: { $0.id == anchorId }),
-            let targetIndex = allItems.firstIndex(where: { $0.id == item.id })
+            let anchorIndex = orderedIDs.firstIndex(of: anchorId),
+            let targetIndex = orderedIDs.firstIndex(of: item.id)
         else { return }
 
         let range = min(anchorIndex, targetIndex)...max(anchorIndex, targetIndex)
-        selectedItemIds = Set(range.map { allItems[$0].id })
+        selectedItemIds = Set(orderedIDs[range])
         focusedItemId = item.id
     }
 
@@ -257,71 +243,26 @@ final class SelectionManager {
 
     // MARK: - 焦点移动
 
-    /// 移动焦点到上一项
-    /// - Parameters:
-    ///   - item: 当前 item
-    ///   - allItems: 所有 items
-    ///   - cursorPosition: 光标位置（可选，不传则使用当前保存的位置）
-    func moveFocusUp(
+    func moveFocus(
+        _ direction: VerticalMoveDirection,
         from item: TodoItem,
-        allItems: [TodoItem],
+        orderedIDs: [UUID],
         cursorPosition: Int? = nil,
         preferredHorizontalOffset: CGFloat? = nil
     ) {
-        guard let currentIndex = allItems.firstIndex(where: { $0.id == item.id }),
-            currentIndex > 0
-        else { return }
-
-        let targetItem = allItems[currentIndex - 1]
-        if let pos = cursorPosition {
-            self.cursorPosition = pos
+        guard let index = orderedIDs.firstIndex(of: item.id) else { return }
+        let target = direction == .up ? index - 1 : index + 1
+        guard orderedIDs.indices.contains(target) else { return }
+        if let cursorPosition {
+            self.cursorPosition = cursorPosition
             textSelectionLength = 0
         }
-        setFocusAndSelect(
-            targetItem,
-            verticalMoveDirection: .up,
-            preferredHorizontalOffset: preferredHorizontalOffset
-        )
-    }
-
-    /// 移动焦点到下一项
-    /// - Parameters:
-    ///   - item: 当前 item
-    ///   - allItems: 所有 items
-    ///   - cursorPosition: 光标位置（可选，不传则使用当前保存的位置）
-    func moveFocusDown(
-        from item: TodoItem,
-        allItems: [TodoItem],
-        cursorPosition: Int? = nil,
-        preferredHorizontalOffset: CGFloat? = nil
-    ) {
-        guard let currentIndex = allItems.firstIndex(where: { $0.id == item.id }),
-            currentIndex + 1 < allItems.count
-        else { return }
-
-        let targetItem = allItems[currentIndex + 1]
-        if let pos = cursorPosition {
-            self.cursorPosition = pos
-            textSelectionLength = 0
-        }
-        setFocusAndSelect(
-            targetItem,
-            verticalMoveDirection: .down,
-            preferredHorizontalOffset: preferredHorizontalOffset
-        )
-    }
-
-    /// 直接设置焦点并选中
-    private func setFocusAndSelect(
-        _ item: TodoItem,
-        verticalMoveDirection: VerticalMoveDirection? = nil,
-        preferredHorizontalOffset: CGFloat? = nil
-    ) {
-        focusedItemId = item.id
-        selectedItemIds = [item.id]
-        lastSelectedId = item.id
+        let id = orderedIDs[target]
+        focusedItemId = id
+        selectedItemIds = [id]
+        lastSelectedId = id
         focusesText = true
-        self.verticalMoveDirection = verticalMoveDirection
+        verticalMoveDirection = direction
         self.preferredHorizontalOffset = preferredHorizontalOffset
     }
 

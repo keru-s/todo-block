@@ -33,54 +33,32 @@ extension TodoStore {
         guard previousItems.isEmpty == false else { return nil }
 
         let todayDate = Calendar.current.startOfDay(for: .now)
-        var currentSortOrder = (items(for: todayDate).last?.sortOrder ?? 0) + 1000
-        var transitions: [TodoItemTransition] = []
-
-        for block in TodoHierarchyBlockEngine.topLevelBlocks(in: previousItems) {
-            let items = Array(previousItems[block.range])
-            let levels = TodoHierarchyBlockEngine.normalizedIndentLevels(in: items)
-            var ancestors: [Int] = []
-            let parents = levels.enumerated().map { index, level -> Int? in
-                ancestors.removeLast(ancestors.count - level)
-                let parent = ancestors.last
-                ancestors.append(index)
-                return parent
-            }
-            var stays = items.map(\.isCompleted)
-            var carried = stays.map { !$0 }
-            for index in items.indices.reversed() {
-                guard let parent = parents[index] else { continue }
-                stays[parent] = stays[parent] || stays[index]
-                carried[parent] = carried[parent] || carried[index]
-            }
-
-            for index in items.indices where carried[index] {
-                let item = items[index]
-                let before = TodoItemSnapshot(from: item)
-                let after: TodoItemSnapshot
-                if stays[index] {
-                    after = TodoItemSnapshot(
-                        title: item.title,
-                        isCompleted: item.isCompleted,
-                        indentLevel: levels[index],
-                        sortOrder: currentSortOrder,
-                        containerKindRaw: TodoContainerKind.scheduled.rawValue,
-                        dayDate: todayDate
-                    )
-                } else {
-                    after = before.replacing(
-                        indentLevel: levels[index],
-                        sortOrder: currentSortOrder,
-                        containerKindRaw: TodoContainerKind.scheduled.rawValue,
-                        dayDate: todayDate
-                    )
-                }
-                transitions.append(TodoItemTransition(before: stays[index] ? nil : before, after: after))
-                currentSortOrder += 1000
+        let levels = TodoHierarchyBlockEngine.normalizedIndentLevels(in: previousItems)
+        var path: [Int] = []
+        var stays = IndexSet(), carried = IndexSet()
+        for i in previousItems.indices {
+            path.removeLast(path.count - levels[i])
+            path.append(i)
+            if previousItems[i].isCompleted { stays.formUnion(IndexSet(path)) }
+            else { carried.formUnion(IndexSet(path)) }
+        }
+        guard !carried.isEmpty else { return nil }
+        let today = items(for: todayDate)
+        let order = TodoInsertionOrder(count: carried.count, at: today.count, in: today, by: \.sortOrder)
+        var transitions = order.adjustments(in: today)
+        for (index, key) in zip(carried, order.inserted) {
+            let before = TodoItemSnapshot(from: previousItems[index])
+            if stays.contains(index) {
+                let copy = TodoItemSnapshot(title: before.title, isCompleted: before.isCompleted,
+                    indentLevel: levels[index], sortOrder: key,
+                    containerKindRaw: TodoContainerKind.scheduled.rawValue, dayDate: todayDate)
+                transitions.append(.init(before: nil, after: copy))
+            } else {
+                let moved = before.replacing(indentLevel: levels[index], sortOrder: key,
+                    containerKindRaw: TodoContainerKind.scheduled.rawValue, dayDate: todayDate)
+                transitions.append(.init(before: before, after: moved))
             }
         }
-
-        guard !transitions.isEmpty else { return nil }
         let operation = TodoOperationUnit(
             actionName: "继承昨日待办",
             itemTransitions: transitions,
@@ -88,8 +66,6 @@ extension TodoStore {
         )
         guard undoManager.perform(operation, store: self) else { return nil }
 
-        return daySectionsCache.values.first {
-            Calendar.current.isDate($0.date, inSameDayAs: todayDate)
-        }
+        return daySection(on: todayDate)
     }
 }

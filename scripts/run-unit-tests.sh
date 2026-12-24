@@ -11,15 +11,7 @@ repo="$(cd "$(dirname "$0")/.." && pwd)"
 output="$repo/build/UnitTests"
 mkdir -p "$output"
 project="todo block.xcodeproj"
-scheme="$repo/$project/xcshareddata/xcschemes/todo block.xcscheme"
-check='count(/Scheme/TestAction[@shouldUseLaunchSchemeArgsEnv="NO"]) = 1
-    and count(/Scheme/TestAction/CommandLineArguments/CommandLineArgument[@isEnabled="YES" and @argument="-TodoUnitTestHost"]) = 1
-    and count(/Scheme/TestAction/Testables/TestableReference) = 1
-    and /Scheme/TestAction/Testables/TestableReference/BuildableReference/@BlueprintName = "todo blockTests"'
-if [[ "$(xmllint --xpath "$check" "$scheme")" != true ]]; then
-    echo "后台测试方案缺少隔离参数或包含额外测试目标。" >&2
-    exit 1
-fi
+bash "$repo/scripts/check-background-scheme.sh" "$repo/$project/xcshareddata/xcschemes/todo block.xcscheme"
 
 selectors=()
 for selection in "$@"; do

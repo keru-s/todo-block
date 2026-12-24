@@ -76,8 +76,7 @@ final class TodoListActionModule {
     func makeEditorEntry(
         claimCurrentList: @escaping () -> Bool = { true }
     ) -> TodoEditorEntry {
-        TodoEditorEntry(
-            access: .editable,
+        TodoEditorEntry(.init(
             claimCurrentList: claimCurrentList,
             titleChanged: { [self] itemId, event in
                 guard claimCurrentList(),
@@ -106,8 +105,7 @@ final class TodoListActionModule {
                 prepareForExternalAction()
                 selectionManager.handleSelect(
                     item: item,
-                    allItems: store.items(in: store.destination(for: item)),
-                    shiftPressed: shiftPressed,
+                    extendingIn: shiftPressed ? selectionIDs(for: item) : nil,
                     cursorPosition: cursorPosition
                 )
             },
@@ -126,11 +124,7 @@ final class TodoListActionModule {
                       let item = self.store.todoItemsCache[itemId]
                 else { return false }
                 commitPendingTextInput()
-                selectionManager.beginDragSelection(
-                    item: item,
-                    allItems: store.items(in: store.destination(for: item)),
-                    cursorPosition: cursorPosition
-                )
+                selectionManager.beginDragSelection(item: item, cursorPosition: cursorPosition)
                 return true
             },
             updateDragSelection: { [self] itemId in
@@ -138,8 +132,7 @@ final class TodoListActionModule {
                       let item = self.store.todoItemsCache[itemId]
                 else { return }
                 selectionManager.updateDragSelection(
-                    to: item,
-                    allItems: store.items(in: store.destination(for: item))
+                    to: item, orderedIDs: selectionIDs(for: item)
                 )
             },
             endDragSelection: { [self] in
@@ -176,11 +169,7 @@ final class TodoListActionModule {
                       let item = self.store.todoItemsCache[itemId]
                 else { return false }
                 if selectionManager.selectedItemIds.contains(itemId) == false {
-                    selectionManager.handleSelect(
-                        item: item,
-                        allItems: store.items(in: store.destination(for: item)),
-                        shiftPressed: false
-                    )
+                    selectionManager.handleSelect(item: item)
                 }
                 return true
             },
@@ -250,7 +239,7 @@ final class TodoListActionModule {
             canChangeSectionDate: { [self] sourceDate, targetDate in
                 store.canChangeSectionDate(from: sourceDate, to: targetDate)
             }
-        )
+        ))
     }
 
     init(
@@ -653,12 +642,7 @@ final class TodoListActionModule {
                 dayDate: todaySection.date,
                 selectionManager: selectionManager
             )
-            selectionManager.handleSelect(
-                item: newItem,
-                allItems: store.items(for: todaySection.date),
-                shiftPressed: false,
-                cursorPosition: 0
-            )
+            selectionManager.handleSelect(item: newItem, cursorPosition: 0)
             return .performed
         }
 
@@ -685,12 +669,7 @@ final class TodoListActionModule {
                 selectionManager: selectionManager
             )
         }
-        selectionManager.handleSelect(
-            item: newItem,
-            allItems: store.items(in: normalizedDestination),
-            shiftPressed: false,
-            cursorPosition: 0
-        )
+        selectionManager.handleSelect(item: newItem, cursorPosition: 0)
     }
 
     @discardableResult
@@ -699,31 +678,13 @@ final class TodoListActionModule {
         let newItem: TodoItem
         switch action {
         case .insertSiblingBelow:
-            let destinationItems = store.items(in: store.destination(for: item))
-            newItem = store.createItem(
-                dayDate: item.dayDate,
-                afterItem: item,
-                indentLevel: item.title.isEmpty
-                    ? item.indentLevel
-                    : enterBelowIndentLevel(for: item, in: destinationItems),
-                containerKind: item.containerKind,
-                selectionManager: selectionManager
-            )
-        case .insertSiblingBelowAfterTextReplacement(
-            let beforeTitle,
-            let newCurrentTitle,
-            let beforeSelection
-        ):
-            guard item.title == beforeTitle else { return false }
-            let destinationItems = store.items(in: store.destination(for: item))
-            guard let createdItem = store.createItemAfterReplacingTitle(
-                item,
-                newCurrentTitle: newCurrentTitle,
-                indentLevel: enterBelowIndentLevel(for: item, in: destinationItems),
-                beforeSelection: beforeSelection,
-                selectionManager: selectionManager
+            guard let row = store.insertBelow(item, selectionManager: selectionManager) else { return false }
+            newItem = row
+        case let .insertSiblingBelowAfterTextReplacement(before, title, selection):
+            guard item.title == before, let row = store.insertBelow(
+                item, replacingTitle: title, beforeSelection: selection, selectionManager: selectionManager
             ) else { return false }
-            newItem = createdItem
+            newItem = row
         case .insertSiblingAbove:
             newItem = store.createItemBefore(item, selectionManager: selectionManager)
         case .splitIntoChild(let newCurrentTitle, let childTitle):
@@ -735,69 +696,52 @@ final class TodoListActionModule {
             ) else { return false }
             newItem = splitItem
         }
-        selectionManager.handleSelect(
-            item: newItem,
-            allItems: store.items(in: store.destination(for: newItem)),
-            shiftPressed: false,
-            cursorPosition: 0
-        )
+        selectionManager.handleSelect(item: newItem, cursorPosition: 0)
         return true
-    }
-
-    private func enterBelowIndentLevel(for item: TodoItem, in items: [TodoItem]) -> Int {
-        guard let itemIndex = items.firstIndex(where: { $0.id == item.id }),
-              let block = TodoHierarchyBlockEngine.block(startingAt: itemIndex, in: items),
-              block.range.count > 1
-        else {
-            return item.indentLevel
-        }
-
-        return min(item.indentLevel + 1, TodoItem.maxIndentLevel)
     }
 
     private func delete(itemId: UUID) {
         guard let item = store.todoItemsCache[itemId] else { return }
         let destination = store.destination(for: item)
         if selectionManager.selectedItemIds.contains(itemId) == false {
-            selectionManager.handleSelect(
-                item: item,
-                allItems: store.items(in: destination),
-                shiftPressed: false
-            )
+            selectionManager.handleSelect(item: item)
         }
         selectionManager.deleteSelectedItems(store: store) { _ in
             store.items(in: destination)
         }
     }
 
+    // 只复用同一列表上一次范围查询。成员、顺序、筛选和时区变化时重新读取。
+    private var lastRange: (version: Int, destination: TodoDropDestination, calendar: Calendar,
+                            hidesCompleted: Bool, ids: [UUID])?
+
+    private func selectionIDs(for item: TodoItem) -> [UUID] {
+        let destination = store.destination(for: item)
+        let calendar = Calendar.current
+        let hidden = selectionManager.hidesCompletedItems
+        if let lastRange, lastRange.version == store.refreshTrigger,
+           lastRange.destination == destination, lastRange.calendar == calendar,
+           lastRange.hidesCompleted == hidden {
+            return lastRange.ids
+        }
+        let ids = selectionManager.visibleItems(in: store.items(in: destination)).map(\.id)
+        lastRange = (store.refreshTrigger, destination, calendar, hidden, ids)
+        return ids
+    }
+
     private func moveFocus(
         itemId: UUID,
-        direction: TodoEditorFocusMoveDirection,
+        direction: VerticalMoveDirection,
         cursorPosition: Int,
         horizontalOffset: CGFloat?
     ) {
         guard let item = store.todoItemsCache[itemId] else { return }
-        let items = selectionManager.visibleItems(in: store.items(in: store.destination(for: item)))
-        let focusedItemIdBeforeMove = selectionManager.focusedItemId
-        switch direction {
-        case .up:
-            selectionManager.moveFocusUp(
-                from: item,
-                allItems: items,
-                cursorPosition: cursorPosition,
-                preferredHorizontalOffset: horizontalOffset
-            )
-        case .down:
-            selectionManager.moveFocusDown(
-                from: item,
-                allItems: items,
-                cursorPosition: cursorPosition,
-                preferredHorizontalOffset: horizontalOffset
-            )
-        }
-        if selectionManager.focusedItemId != focusedItemIdBeforeMove {
-            store.flushPendingTextEdit()
-        }
+        let previous = selectionManager.focusedItemId
+        selectionManager.moveFocus(
+            direction, from: item, orderedIDs: selectionIDs(for: item),
+            cursorPosition: cursorPosition, preferredHorizontalOffset: horizontalOffset
+        )
+        if selectionManager.focusedItemId != previous { store.flushPendingTextEdit() }
     }
 
     func keyboardMoveAvailability(

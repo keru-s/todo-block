@@ -383,12 +383,7 @@ final class TodoListParticipationModuleTests: XCTestCase {
 
         first.update(isActive: true)
         second.update(isActive: true)
-        first.selectionManager.handleSelect(
-            item: item,
-            allItems: [item],
-            shiftPressed: false,
-            cursorPosition: 2
-        )
+        first.selectionManager.handleSelect(item: item, cursorPosition: 2)
         store.undoManager.clear()
 
         let inputSession = TodoTextInputSession.dictation(UUID())
@@ -442,12 +437,7 @@ final class TodoListParticipationModuleTests: XCTestCase {
         )
         first.update(isActive: true)
         second.update(isActive: true)
-        first.selectionManager.handleSelect(
-            item: item,
-            allItems: [item],
-            shiftPressed: false,
-            cursorPosition: 2
-        )
+        first.selectionManager.handleSelect(item: item, cursorPosition: 2)
         store.undoManager.clear()
 
         first.editorEntry.titleChanged(
@@ -482,12 +472,7 @@ final class TodoListParticipationModuleTests: XCTestCase {
             participationIdentity: .mainWindow
         )
         participation.update(isActive: true)
-        participation.selectionManager.handleSelect(
-            item: item,
-            allItems: [item],
-            shiftPressed: false,
-            cursorPosition: 2
-        )
+        participation.selectionManager.handleSelect(item: item, cursorPosition: 2)
         store.undoManager.clear()
 
         participation.editorEntry.titleChanged(
@@ -523,12 +508,7 @@ final class TodoListParticipationModuleTests: XCTestCase {
 
         participation.update(isActive: true)
         other.update(isActive: true)
-        selection.handleSelect(
-            item: focusedItem,
-            allItems: store.items(for: day),
-            shiftPressed: false,
-            cursorPosition: 2
-        )
+        selection.handleSelect(item: focusedItem, cursorPosition: 2)
         store.undoManager.clear()
 
         participation.editorEntry.moveFocus(
@@ -588,12 +568,7 @@ final class TodoListParticipationModuleTests: XCTestCase {
         XCTAssertTrue(store.undo())
         XCTAssertEqual(store.items(for: day).map(\.id), [item.id])
 
-        selection.handleSelect(
-            item: item,
-            allItems: [item],
-            shiftPressed: false,
-            cursorPosition: 0
-        )
+        selection.handleSelect(item: item, cursorPosition: 0)
         participation.update(isActive: false)
         participation.editorEntry.deletePressed(item.id)
         XCTAssertEqual(store.items(for: day).map(\.id), [item.id])
@@ -640,12 +615,7 @@ final class TodoListParticipationModuleTests: XCTestCase {
         let firstItem = store.createItem(title: "第一个", dayDate: day)
         let secondItem = store.createItem(title: "第二个", dayDate: day, afterItem: firstItem)
         let selection = SelectionManager(historyContext: .mainWindow)
-        selection.handleSelect(
-            item: firstItem,
-            allItems: store.items(for: day),
-            shiftPressed: false,
-            cursorPosition: 1
-        )
+        selection.handleSelect(item: firstItem, cursorPosition: 1)
         let first = makeParticipation(
             selectionManager: selection,
             participationIdentity: .mainWindow
@@ -766,7 +736,7 @@ final class TodoListParticipationModuleTests: XCTestCase {
         let main = makeParticipation()
         main.update(isActive: true)
         let selection = SelectionManager(historyContext: .menuBar)
-        selection.handleSelect(item: item, allItems: [item], shiftPressed: false)
+        selection.handleSelect(item: item)
         let action = TodoListActionModule(
             store: store,
             selectionManager: selection,
@@ -809,7 +779,7 @@ final class TodoListParticipationModuleTests: XCTestCase {
         var now = Date.now
         let item = store.createItem(title: "原", dayDate: now)
         let selection = SelectionManager(historyContext: .menuBar)
-        selection.handleSelect(item: item, allItems: [item], shiftPressed: false, cursorPosition: 1)
+        selection.handleSelect(item: item, cursorPosition: 1)
         var activeTextView: TodoEditorTextView?
         let action = TodoListActionModule(
             store: store,

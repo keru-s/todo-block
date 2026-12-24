@@ -11,6 +11,14 @@ enum TodoDropDestination: Hashable {
     case scheduled(date: Date)
     case longTerm(isUrgent: Bool)
 
+    init(kind: TodoContainerKind, date: Date) {
+        switch kind {
+        case .scheduled: self = .scheduled(date: Calendar.current.startOfDay(for: date))
+        case .longTermUrgent: self = .longTerm(isUrgent: true)
+        case .longTermImportant: self = .longTerm(isUrgent: false)
+        }
+    }
+
     var normalized: Self {
         switch self {
         case .scheduled(let date):

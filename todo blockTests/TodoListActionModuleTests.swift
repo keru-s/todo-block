@@ -100,11 +100,7 @@ final class TodoListActionModuleTests: XCTestCase {
             store: store,
             selectionManager: selectionManager
         )
-        selectionManager.handleSelect(
-            item: existing,
-            allItems: [existing],
-            shiftPressed: false
-        )
+        selectionManager.handleSelect(item: existing)
         store.undoManager.clear()
 
         let result = module.addToday(mode: .blank)
@@ -175,7 +171,7 @@ final class TodoListActionModuleTests: XCTestCase {
         )
         store.undoManager.clear()
 
-        module.editorEntry.selectItem(first.id, false, 3)
+        module.editorEntry.selectItem(first.id, shiftPressed: false, cursorPosition: 3)
         let refreshedActions = module.editorEntry
         refreshedActions.addItem(.scheduled(date: day))
 
@@ -271,12 +267,7 @@ final class TodoListActionModuleTests: XCTestCase {
             store: store,
             selectionManager: selectionManager
         )
-        selectionManager.handleSelect(
-            item: item,
-            allItems: [item],
-            shiftPressed: false,
-            cursorPosition: 3
-        )
+        selectionManager.handleSelect(item: item, cursorPosition: 3)
         store.undoManager.clear()
 
         module.editorEntry.titleChanged(
@@ -308,12 +299,7 @@ final class TodoListActionModuleTests: XCTestCase {
     func testExternalActionCommitsMarkedTextBeforeChangingTheItem() {
         let store = TodoStore.shared
         let item = store.createItem(title: "明", dayDate: .now)
-        selectionManager.handleSelect(
-            item: item,
-            allItems: [item],
-            shiftPressed: false,
-            cursorPosition: 1
-        )
+        selectionManager.handleSelect(item: item, cursorPosition: 1)
         let textView = TodoEditorTextView()
         textView.string = "明"
         textView.synchronizeReportedText("明")
@@ -351,12 +337,7 @@ final class TodoListActionModuleTests: XCTestCase {
     func testUndoCommitsAndRevertsTheCurrentCompositionAsOneStep() {
         let store = TodoStore.shared
         let item = store.createItem(title: "原", dayDate: .now)
-        selectionManager.handleSelect(
-            item: item,
-            allItems: [item],
-            shiftPressed: false,
-            cursorPosition: 1
-        )
+        selectionManager.handleSelect(item: item, cursorPosition: 1)
         let textView = TodoEditorTextView()
         textView.string = "原"
         textView.synchronizeReportedText("原")
@@ -391,12 +372,7 @@ final class TodoListActionModuleTests: XCTestCase {
     {
         let store = TodoStore.shared
         let item = store.createItem(title: "原稿", dayDate: .now)
-        selectionManager.handleSelect(
-            item: item,
-            allItems: [item],
-            shiftPressed: false,
-            cursorPosition: 2
-        )
+        selectionManager.handleSelect(item: item, cursorPosition: 2)
         let textView = TodoEditorTextView()
         textView.string = "原稿"
         textView.synchronizeReportedText("原稿")
@@ -909,10 +885,10 @@ final class TodoListActionModuleTests: XCTestCase {
         )
         store.undoManager.clear()
 
-        module.editorEntry.moveFocus(first.id, .down, 2, 24)
+        module.editorEntry.moveFocus(itemId: first.id, direction: .down, cursorPosition: 2, horizontalOffset: 24)
         XCTAssertEqual(selectionManager.focusedItemId, second.id)
         XCTAssertEqual(selectionManager.cursorPosition, 2)
-        module.editorEntry.moveFocus(second.id, .up, 1, 16)
+        module.editorEntry.moveFocus(itemId: second.id, direction: .up, cursorPosition: 1, horizontalOffset: 16)
         XCTAssertEqual(selectionManager.focusedItemId, first.id)
         XCTAssertEqual(selectionManager.cursorPosition, 1)
         XCTAssertFalse(store.canUndo)
@@ -950,12 +926,7 @@ final class TodoListActionModuleTests: XCTestCase {
     ) -> (item: TodoItem, module: TodoListActionModule) {
         let store = TodoStore.shared
         let item = store.createItem(title: "原", dayDate: .now)
-        selectionManager.handleSelect(
-            item: item,
-            allItems: [item],
-            shiftPressed: false,
-            cursorPosition: 1
-        )
+        selectionManager.handleSelect(item: item, cursorPosition: 1)
         let textView = TodoEditorTextView()
         textView.string = "原"
         textView.synchronizeReportedText("原")

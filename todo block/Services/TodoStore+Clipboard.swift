@@ -48,9 +48,11 @@ extension TodoStore {
         )
         guard parsedEntries.isEmpty == false else { return nil }
 
-        let sortOrders = plannedPasteSortOrders(count: parsedEntries.count, target: target)
-        guard sortOrders.count == parsedEntries.count else { return nil }
-        let snapshots = zip(parsedEntries, sortOrders).map { entry, sortOrder in
+        let rows = items(in: .init(kind: target.containerKind, date: target.dayDate))
+        let index = target.afterItem.flatMap { item in rows.firstIndex { $0.id == item.id } }
+        let order = TodoInsertionOrder(count: parsedEntries.count,
+            at: index.map { $0 + 1 } ?? (target.insertAtBeginning ? 0 : rows.count), in: rows, by: \.sortOrder)
+        let snapshots = zip(parsedEntries, order.inserted).map { entry, sortOrder in
             TodoItemSnapshot(
                 title: entry.title,
                 isCompleted: entry.isCompleted,
@@ -79,7 +81,7 @@ extension TodoStore {
         } ?? []
         let operation = TodoOperationUnit(
             actionName: "粘贴",
-            itemTransitions: snapshots.map { TodoItemTransition(before: nil, after: $0) },
+            itemTransitions: order.adjustments(in: rows) + snapshots.map { TodoItemTransition(before: nil, after: $0) },
             selectionTransitions: selectionTransitions,
             attention: .item(focusedSnapshot.id)
         )
@@ -266,47 +268,6 @@ private extension TodoStore {
                 baseIndentLevel: 0,
                 insertAtBeginning: false
             )
-        }
-    }
-
-    func plannedPasteSortOrders(count: Int, target: ClipboardPasteTarget) -> [Double] {
-        guard count > 0 else { return [] }
-        let destination: TodoDropDestination = switch target.containerKind {
-        case .scheduled:
-            .scheduled(date: target.dayDate)
-        case .longTermUrgent:
-            .longTerm(isUrgent: true)
-        case .longTermImportant:
-            .longTerm(isUrgent: false)
-        }
-        let currentItems = items(in: destination)
-        let insertionIndex: Int
-        if
-            let afterItem = target.afterItem,
-            let index = currentItems.firstIndex(where: { $0.id == afterItem.id })
-        {
-            insertionIndex = index + 1
-        } else if target.insertAtBeginning {
-            insertionIndex = 0
-        } else {
-            insertionIndex = currentItems.count
-        }
-
-        let lowerBound = insertionIndex > 0 ? currentItems[insertionIndex - 1].sortOrder : nil
-        let upperBound = insertionIndex < currentItems.count
-            ? currentItems[insertionIndex].sortOrder
-            : nil
-
-        switch (lowerBound, upperBound) {
-        case let (lower?, upper?):
-            let step = (upper - lower) / Double(count + 1)
-            return (1...count).map { lower + step * Double($0) }
-        case let (lower?, nil):
-            return (1...count).map { lower + 1000 * Double($0) }
-        case let (nil, upper?):
-            return (0..<count).map { upper - 1000 * Double(count - $0) }
-        case (nil, nil):
-            return (1...count).map { 1000 * Double($0) }
         }
     }
 

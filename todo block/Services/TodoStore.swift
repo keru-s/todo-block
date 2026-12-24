@@ -29,18 +29,12 @@ final class TodoStore {
     static let logger = Logger(subsystem: "com.insight.to-do-block", category: "persistence")
 
     // MARK: - 内存缓存
-    // 注：以下属性丢掉了 `private(set)` 以便 TodoStore 的 extension 文件
-    // (TodoStore+DaySectionMaintenance / TodoStore+Persistence) 跨文件读写。
-    // 视图层不应直接修改这些缓存——通过公共 API（createItem / deleteItem / ...）。
-
-    var todoItemsCache: [UUID: TodoItem] = [:]
+    private(set) var todoItemsCache: [UUID: TodoItem] = [:]
+    @ObservationIgnored var lastSectionID: UUID?
     var daySectionsCache: [UUID: DaySection] = [:]
 
     /// 刷新触发器：每次数据变化时递增，强制依赖它的视图刷新
     var refreshTrigger: Int = 0
-
-    /// 拖拽指示线重置触发器：拖拽结束后统一清理所有列表的插入提示线
-    var dropIndicatorResetTrigger: Int = 0
 
     /// 最近一次持久化失败的错误。失败不会撤回已经应用的用户修改。
     var lastSaveError: Error?
@@ -168,15 +162,9 @@ final class TodoStore {
         textEditSession.flush(store: self)
     }
 
-    /// 触发全局拖拽提示线重置（用于修复跨列表残留插入线）
-    func requestDropIndicatorReset() {
-        dropIndicatorResetTrigger += 1
-    }
-
-    /// 通知所有依赖派生集合（items(for:)/longTermItems 等）的视图刷新。
-    /// 仅在改变了"哪些 item 属于哪个 bucket / 顺序如何"的写操作末尾调用；
-    /// 字段级编辑（title/isCompleted/indentLevel）由 @Bindable item 自动驱动，无需调用。
+    /// 备份导入和恢复可批量修改日期或容器。
     func bumpRefreshTrigger() {
+        rebuildIndex()
         refreshTrigger += 1
     }
 
@@ -207,14 +195,14 @@ final class TodoStore {
         // 所以即便整张表重新赋值，view 层已有的 @Bindable item 引用仍然有效，
         // 不会出现"绑定到旧实例 / 视觉断裂"的问题。
         daySectionsCache = loadedSections
-        todoItemsCache = loadedItems
+        replaceItems(loadedItems)
         refreshTrigger += 1
     }
 
     private func clearCachesAndState(clearUndo: Bool) {
         textEditSession.reset()
         SelectionManager.clearDeferredHistoryStates()
-        todoItemsCache.removeAll()
+        replaceItems([:])
         daySectionsCache.removeAll()
         if clearUndo {
             undoManager.clear()
@@ -244,17 +232,40 @@ final class TodoStore {
 
     // MARK: - 查询方法（从缓存）
 
-    /// 获取某日的所有待办事项（按 sortOrder 排序）
-    func items(for date: Date) -> [TodoItem] {
-        _ = refreshTrigger
+    @ObservationIgnored private var members: [TodoDropDestination: Set<UUID>] = [:]
+    @ObservationIgnored private var indexCalendar = Calendar.current
 
-        let startOfDay = Calendar.current.startOfDay(for: date)
-        return validTodoItems
-            .filter {
-                $0.containerKind == .scheduled
-                    && Calendar.current.isDate($0.dayDate, inSameDayAs: startOfDay)
-            }
-            .sorted { $0.sortOrder < $1.sortOrder }
+    func replaceItems(_ rows: [UUID: TodoItem]) {
+        todoItemsCache = rows
+        rebuildIndex()
+    }
+
+    private func rebuildIndex() {
+        indexCalendar = Calendar.current
+        members.removeAll(keepingCapacity: true)
+        for item in todoItemsCache.values {
+            members[destination(for: item), default: []].insert(item.id)
+        }
+    }
+
+    func cache(_ item: TodoItem) {
+        todoItemsCache[item.id] = item
+        members[destination(for: item), default: []].insert(item.id)
+    }
+
+    func uncache(_ item: TodoItem) {
+        todoItemsCache.removeValue(forKey: item.id)
+        removeFromIndex(item)
+    }
+
+    func removeFromIndex(_ item: TodoItem) {
+        let key = destination(for: item)
+        members[key]?.remove(item.id)
+        if members[key]?.isEmpty == true { members[key] = nil }
+    }
+
+    func items(for date: Date) -> [TodoItem] {
+        items(in: .scheduled(date: date))
     }
 
     /// 获取今日待办
@@ -265,32 +276,27 @@ final class TodoStore {
 
     /// 获取长期列表
     func longTermItems(isUrgent: Bool) -> [TodoItem] {
-        _ = refreshTrigger
-
-        let targetKind: TodoContainerKind = isUrgent ? .longTermUrgent : .longTermImportant
-        return validTodoItems
-            .filter { $0.containerKind == targetKind }
-            .sorted { $0.sortOrder < $1.sortOrder }
+        items(in: .longTerm(isUrgent: isUrgent))
     }
 
     func destination(for item: TodoItem) -> TodoDropDestination {
-        switch item.containerKind {
-        case .scheduled:
-            .scheduled(date: Calendar.current.startOfDay(for: item.dayDate))
-        case .longTermUrgent:
-            .longTerm(isUrgent: true)
-        case .longTermImportant:
-            .longTerm(isUrgent: false)
-        }
+        TodoDropDestination(kind: item.containerKind, date: item.dayDate)
     }
 
     func items(in destination: TodoDropDestination) -> [TodoItem] {
-        switch destination.normalized {
-        case .scheduled(let date):
-            items(for: date)
-        case .longTerm(let isUrgent):
-            longTermItems(isUrgent: isUrgent)
+        _ = refreshTrigger
+        if Calendar.current != indexCalendar { rebuildIndex() }
+        guard let ids = members[destination.normalized] else { return [] }
+        var rows: [(item: TodoItem, order: Double)] = []
+        for id in ids {
+            guard let item = todoItemsCache[id], isValid(model: item) else { continue }
+            rows.append((item, item.sortOrder))
         }
+        rows.sort { a, b in
+            if a.order == b.order { return a.item.id.uuidString < b.item.id.uuidString }
+            return a.order < b.order
+        }
+        return rows.map(\.item)
     }
 
     /// 获取某月最新日期（仅 scheduled 容器）
@@ -352,27 +358,4 @@ final class TodoStore {
             }
             .sorted { $0.date > $1.date }
     }
-
-    /// 获取所有有数据的月份
-    func availableMonths() -> [(year: Int, month: Int)] {
-        var uniqueMonths: [(year: Int, month: Int)] = []
-        var seen = Set<String>()
-
-        let sortedSections = validDaySections.sorted { $0.date > $1.date }
-        for section in sortedSections {
-            let key = section.yearMonth
-            if seen.contains(key) == false {
-                seen.insert(key)
-                uniqueMonths.append((section.year, section.month))
-            }
-        }
-
-        return uniqueMonths
-    }
-
-    // MARK: - DaySection 操作（实现移至 TodoStore+DaySectionMaintenance.swift）
-
-    // MARK: - TodoItem 操作（实现移至 TodoStore+ItemMutations.swift）
-
-    // MARK: - 异步保存（实现移至 TodoStore+Persistence.swift）
 }

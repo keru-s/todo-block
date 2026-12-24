@@ -43,7 +43,7 @@ extension TodoStore {
                 title: entry.title, isCompleted: entry.isCompleted, indentLevel: entry.indentLevel,
                 sortOrder: Double(index + 1), dayDate: today
             )
-            todoItemsCache[item.id] = item
+            cache(item)
             modelContext.insert(item)
         }
         refreshTrigger += 1

@@ -30,7 +30,7 @@ final class SelectionManagerTests: XCTestCase {
     @MainActor
     func testSingleSelect() {
         let item = items[0]
-        selectionManager.handleSelect(item: item, allItems: items, shiftPressed: false)
+        selectionManager.handleSelect(item: item)
         
         XCTAssertEqual(selectionManager.selectedItemIds.count, 1)
         XCTAssertTrue(selectionManager.selectedItemIds.contains(item.id))
@@ -41,10 +41,10 @@ final class SelectionManagerTests: XCTestCase {
     @MainActor
     func testMultiSelectWithShift() {
         // Select first
-        selectionManager.handleSelect(item: items[0], allItems: items, shiftPressed: false)
+        selectionManager.handleSelect(item: items[0])
         
         // Shift select third (should select 0, 1, 2)
-        selectionManager.handleSelect(item: items[2], allItems: items, shiftPressed: true)
+        selectionManager.handleSelect(item: items[2], extendingIn: items.map(\.id))
         
         XCTAssertEqual(selectionManager.selectedItemIds.count, 3)
         XCTAssertTrue(selectionManager.selectedItemIds.contains(items[0].id))
@@ -56,10 +56,10 @@ final class SelectionManagerTests: XCTestCase {
     @MainActor
     func testReverseMultiSelect() {
         // Select third
-        selectionManager.handleSelect(item: items[2], allItems: items, shiftPressed: false)
+        selectionManager.handleSelect(item: items[2])
         
         // Shift select first (should select 0, 1, 2)
-        selectionManager.handleSelect(item: items[0], allItems: items, shiftPressed: true)
+        selectionManager.handleSelect(item: items[0], extendingIn: items.map(\.id))
         
         XCTAssertEqual(selectionManager.selectedItemIds.count, 3)
         XCTAssertTrue(selectionManager.selectedItemIds.contains(items[0].id))
@@ -69,8 +69,8 @@ final class SelectionManagerTests: XCTestCase {
 
     @MainActor
     func testLongPressDragSelectionForward() {
-        selectionManager.beginDragSelection(item: items[1], allItems: items)
-        selectionManager.updateDragSelection(to: items[4], allItems: items)
+        selectionManager.beginDragSelection(item: items[1])
+        selectionManager.updateDragSelection(to: items[4], orderedIDs: items.map(\.id))
 
         XCTAssertEqual(selectionManager.selectedItemIds.count, 4)
         XCTAssertTrue(selectionManager.selectedItemIds.contains(items[1].id))
@@ -82,8 +82,8 @@ final class SelectionManagerTests: XCTestCase {
 
     @MainActor
     func testLongPressDragSelectionBackward() {
-        selectionManager.beginDragSelection(item: items[4], allItems: items)
-        selectionManager.updateDragSelection(to: items[2], allItems: items)
+        selectionManager.beginDragSelection(item: items[4])
+        selectionManager.updateDragSelection(to: items[2], orderedIDs: items.map(\.id))
 
         XCTAssertEqual(selectionManager.selectedItemIds.count, 3)
         XCTAssertTrue(selectionManager.selectedItemIds.contains(items[2].id))
@@ -94,9 +94,9 @@ final class SelectionManagerTests: XCTestCase {
 
     @MainActor
     func testEndLongPressDragSelection() {
-        selectionManager.beginDragSelection(item: items[0], allItems: items)
+        selectionManager.beginDragSelection(item: items[0])
         selectionManager.endDragSelection()
-        selectionManager.updateDragSelection(to: items[3], allItems: items)
+        selectionManager.updateDragSelection(to: items[3], orderedIDs: items.map(\.id))
 
         XCTAssertEqual(selectionManager.selectedItemIds, Set([items[0].id]))
     }
@@ -106,9 +106,9 @@ final class SelectionManagerTests: XCTestCase {
         selectionManager.configureSelection(focusedItemId: .some(items[1].id), selectedItemIds: [items[0].id, items[1].id], lastSelectedId: .some(items[1].id), cursorPosition: 4, textSelectionLength: 2)
 
         selectionManager.captureDragSelectionBefore()
-        selectionManager.handleSelect(item: items[3], allItems: items, shiftPressed: false)
-        selectionManager.beginDragSelection(item: items[3], allItems: items)
-        selectionManager.updateDragSelection(to: items[4], allItems: items)
+        selectionManager.handleSelect(item: items[3])
+        selectionManager.beginDragSelection(item: items[3])
+        selectionManager.updateDragSelection(to: items[4], orderedIDs: items.map(\.id))
         selectionManager.cancelDragSelection()
 
         XCTAssertEqual(selectionManager.selectedItemIds, [items[0].id, items[1].id])
@@ -120,13 +120,13 @@ final class SelectionManagerTests: XCTestCase {
 
     @MainActor
     func testDiscardPreparedDragSelectionDoesNotRestoreAnOrdinaryClick() {
-        selectionManager.handleSelect(item: items[0], allItems: items, shiftPressed: false)
+        selectionManager.handleSelect(item: items[0])
         selectionManager.captureDragSelectionBefore()
-        selectionManager.handleSelect(item: items[2], allItems: items, shiftPressed: false)
+        selectionManager.handleSelect(item: items[2])
         selectionManager.discardPreparedDragSelection()
 
-        selectionManager.beginDragSelection(item: items[2], allItems: items)
-        selectionManager.updateDragSelection(to: items[3], allItems: items)
+        selectionManager.beginDragSelection(item: items[2])
+        selectionManager.updateDragSelection(to: items[3], orderedIDs: items.map(\.id))
         selectionManager.cancelDragSelection()
 
         XCTAssertEqual(selectionManager.selectedItemIds, [items[2].id])
@@ -135,7 +135,7 @@ final class SelectionManagerTests: XCTestCase {
     
     @MainActor
     func testClearSelection() {
-        selectionManager.handleSelect(item: items[0], allItems: items, shiftPressed: false)
+        selectionManager.handleSelect(item: items[0])
         selectionManager.clearSelection()
         
         // clearSelection only works if > 1 selected ?
@@ -153,8 +153,8 @@ final class SelectionManagerTests: XCTestCase {
     
     @MainActor
     func testMoveFocusDown() {
-        selectionManager.handleSelect(item: items[0], allItems: items, shiftPressed: false)
-        selectionManager.moveFocusDown(from: items[0], allItems: items)
+        selectionManager.handleSelect(item: items[0])
+        selectionManager.moveFocus(.down, from: items[0], orderedIDs: items.map(\.id))
         
         XCTAssertEqual(selectionManager.focusedItemId, items[1].id)
         XCTAssertEqual(selectionManager.selectedItemIds.first, items[1].id)
@@ -162,8 +162,8 @@ final class SelectionManagerTests: XCTestCase {
     
     @MainActor
     func testMoveFocusUp() {
-        selectionManager.handleSelect(item: items[1], allItems: items, shiftPressed: false)
-        selectionManager.moveFocusUp(from: items[1], allItems: items)
+        selectionManager.handleSelect(item: items[1])
+        selectionManager.moveFocus(.up, from: items[1], orderedIDs: items.map(\.id))
         
         XCTAssertEqual(selectionManager.focusedItemId, items[0].id)
     }
@@ -171,14 +171,14 @@ final class SelectionManagerTests: XCTestCase {
     @MainActor
     func testMoveFocusBoundaries() {
         // Up at top
-        selectionManager.handleSelect(item: items[0], allItems: items, shiftPressed: false)
-        selectionManager.moveFocusUp(from: items[0], allItems: items)
+        selectionManager.handleSelect(item: items[0])
+        selectionManager.moveFocus(.up, from: items[0], orderedIDs: items.map(\.id))
         XCTAssertEqual(selectionManager.focusedItemId, items[0].id)
 
         // Down at bottom
         let last = items.last!
-        selectionManager.handleSelect(item: last, allItems: items, shiftPressed: false)
-        selectionManager.moveFocusDown(from: last, allItems: items)
+        selectionManager.handleSelect(item: last)
+        selectionManager.moveFocus(.down, from: last, orderedIDs: items.map(\.id))
         XCTAssertEqual(selectionManager.focusedItemId, last.id)
     }
 }

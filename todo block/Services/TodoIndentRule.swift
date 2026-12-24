@@ -19,6 +19,7 @@ enum TodoIndentRule {
         guard delta != 0 else { return [] }
 
         var after = before.map { $0.replacing(indentLevel: $0.indentLevel + delta) }
+        var adjustments: [TodoItemTransition] = []
         var target = start
         if hidingCompleted {
             let hidden = TodoHierarchyBlockEngine.hiddenCompletedIndices(normalizedLevels: levels) {
@@ -51,15 +52,15 @@ enum TodoIndentRule {
             }
 
             if target != start {
-                let lower = items[target - 1].sortOrder
-                let upper = target < items.count ? items[target].sortOrder : lower + 1000
-                let step = (upper - lower) / Double(after.count + 1)
-                var lastOrder = lower
-                for index in after.indices {
-                    let order = lower + Double(index + 1) * step
-                    guard lastOrder < order, order < upper else { return [] }
-                    after[index] = after[index].replacing(sortOrder: order)
-                    lastOrder = order
+                var remaining = items
+                remaining.removeSubrange(range)
+                let index = target < start ? target : target - range.count
+                let order = TodoInsertionOrder(count: after.count, at: index, in: remaining, by: \.sortOrder)
+                for i in after.indices { after[i] = after[i].replacing(sortOrder: order.inserted[i]) }
+                if let keys = order.reindexed {
+                    adjustments = zip(remaining, keys).compactMap { row, key in
+                        row.sortOrder == key ? nil : .init(before: row, after: row.replacing(sortOrder: key))
+                    }
                 }
             }
         }
@@ -77,6 +78,6 @@ enum TodoIndentRule {
                 }
             }
         }
-        return zip(before, after).map { TodoItemTransition(before: $0.0, after: $0.1) }
+        return zip(before, after).map { TodoItemTransition(before: $0.0, after: $0.1) } + adjustments
     }
 }

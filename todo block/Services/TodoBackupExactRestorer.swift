@@ -148,7 +148,7 @@ enum TodoBackupExactRestorer {
         let targetByID = Dictionary(uniqueKeysWithValues: checkpoint.items.map { ($0.id, $0) })
 
         for item in store.validTodoItems where targetByID[item.id] == nil {
-            store.todoItemsCache.removeValue(forKey: item.id)
+            store.uncache(item)
             modelContext.delete(item)
         }
 

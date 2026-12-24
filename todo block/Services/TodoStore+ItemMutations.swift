@@ -22,246 +22,104 @@ extension TodoStore {
         insertAtBeginning: Bool = false,
         selectionManager: SelectionManager? = nil
     ) -> TodoItem {
-        let snapshot = newItemSnapshot(
-            title: title,
-            isCompleted: isCompleted,
-            dayDate: dayDate,
-            afterItem: afterItem,
-            indentLevel: indentLevel,
-            containerKind: containerKind,
-            insertAtBeginning: insertAtBeginning
-        )
-        let selectionTransitions: [TodoSelectionTransition]
-        if let selectionManager {
-            selectionTransitions = [
-                TodoSelectionTransition(
-                    selectionManager: selectionManager,
-                    before: TodoSelectionState(selectionManager: selectionManager),
-                    after: TodoSelectionState(focusing: snapshot.id)
-                )
-            ]
-        } else {
-            selectionTransitions = []
-        }
-        let operation = TodoOperationUnit(
-            actionName: "新建",
-            itemTransitions: [TodoItemTransition(before: nil, after: snapshot)],
-            selectionTransitions: selectionTransitions
-        )
-        guard
-            undoManager.perform(operation, store: self),
-            let newItem = todoItemsCache[snapshot.id]
-        else {
-            preconditionFailure("创建待办的统一操作未能应用")
-        }
+        guard let newItem = insert(
+            title: title, completed: isCompleted, day: dayDate, kind: containerKind, indent: indentLevel,
+            anchor: afterItem, atStart: insertAtBeginning, manager: selectionManager
+        ) else { preconditionFailure("创建待办的统一操作未能应用") }
         return newItem
     }
 
-    /// 在现有待办文字被替换的同时，在其下方创建新待办，作为一个撤销单元应用。
     @discardableResult
-    func createItemAfterReplacingTitle(
-        _ item: TodoItem,
-        newCurrentTitle: String,
-        indentLevel: Int,
-        beforeSelection: TodoTextSelection,
+    func createItemBefore(_ item: TodoItem, selectionManager: SelectionManager? = nil) -> TodoItem {
+        guard let newItem = insert(
+            day: item.dayDate, kind: item.containerKind, indent: item.indentLevel,
+            anchor: item, before: true, atStart: true, manager: selectionManager
+        ) else { preconditionFailure("向上插入待办失败") }
+        return newItem
+    }
+
+    @discardableResult
+    func insertBelow(
+        _ item: TodoItem, replacingTitle: String? = nil, beforeSelection: TodoTextSelection? = nil,
         selectionManager: SelectionManager
     ) -> TodoItem? {
-        guard todoItemsCache[item.id] === item,
-              item.title != newCurrentTitle
-        else { return nil }
-
-        let before = TodoItemSnapshot(from: item)
-        let newItem = newItemSnapshot(
-            dayDate: item.dayDate,
-            afterItem: item,
-            indentLevel: indentLevel,
-            containerKind: item.containerKind
-        )
-        let beforeSelectionState = TodoSelectionState(
-            focusedItemId: selectionManager.focusedItemId,
-            selectedItemIds: selectionManager.selectedItemIds,
-            lastSelectedId: selectionManager.lastSelectedId,
-            cursorPosition: beforeSelection.location,
-            textSelectionLength: beforeSelection.length
-        )
-        let operation = TodoOperationUnit(
-            actionName: "新建",
-            itemTransitions: [
-                TodoItemTransition(
-                    before: before,
-                    after: before.replacing(title: newCurrentTitle)
-                ),
-                TodoItemTransition(before: nil, after: newItem)
-            ],
-            selectionTransitions: [
-                TodoSelectionTransition(
-                    selectionManager: selectionManager,
-                    before: beforeSelectionState,
-                    after: TodoSelectionState(focusing: newItem.id)
-                )
-            ]
-        )
-        guard undoManager.perform(operation, store: self) else { return nil }
-        return todoItemsCache[newItem.id]
+        guard replacingTitle != item.title else { return nil }
+        return insert(day: item.dayDate, kind: item.containerKind, indent: nil, anchor: item,
+                      replacingTitle: replacingTitle, manager: selectionManager, selection: beforeSelection)
     }
 
-    private func newItemSnapshot(
-        title: String = "",
-        isCompleted: Bool = false,
-        dayDate: Date,
-        afterItem: TodoItem? = nil,
-        indentLevel: Int = 0,
-        containerKind: TodoContainerKind = .scheduled,
-        insertAtBeginning: Bool = false
-    ) -> TodoItemSnapshot {
-        let normalizedDate = Calendar.current.startOfDay(for: dayDate)
-        let destination: TodoDropDestination = switch containerKind {
-        case .scheduled:
-            .scheduled(date: normalizedDate)
-        case .longTermUrgent:
-            .longTerm(isUrgent: true)
-        case .longTermImportant:
-            .longTerm(isUrgent: false)
-        }
-        let currentItems = items(in: destination)
-        let newSortOrder = newItemSortOrder(
-            afterItem: afterItem,
-            in: currentItems,
-            insertAtBeginning: insertAtBeginning
-        )
-
-        return TodoItemSnapshot(
-            title: title,
-            isCompleted: isCompleted,
-            indentLevel: indentLevel,
-            sortOrder: newSortOrder,
-            containerKindRaw: containerKind.rawValue,
-            dayDate: normalizedDate
-        )
-    }
-
-    private func newItemSortOrder(
-        afterItem: TodoItem?,
-        in currentItems: [TodoItem],
-        insertAtBeginning: Bool
-    ) -> Double {
-        if let afterItem,
-           let afterIndex = currentItems.firstIndex(where: { $0.id == afterItem.id })
-        {
-            if afterIndex + 1 < currentItems.count {
-                let nextItem = currentItems[afterIndex + 1]
-                return (afterItem.sortOrder + nextItem.sortOrder) / 2
-            }
-            return afterItem.sortOrder + 1000
-        }
-        if insertAtBeginning, let firstItem = currentItems.first {
-            return firstItem.sortOrder - 1000
-        }
-        if let lastItem = currentItems.last {
-            return lastItem.sortOrder + 1000
-        }
-        return 1000
-    }
-
-    /// 在 `item` 前插入一条同级新 item。
-    /// 找同 container + 同 dayDate 里 sortOrder 紧挨着 item 的前驱，
-    /// 然后复用 `createItem(afterItem:)` 的 sortOrder 平均逻辑落点。
-    /// 若 item 已经是首项，走 `insertAtBeginning` 分支。
-    @discardableResult
-    func createItemBefore(
-        _ item: TodoItem,
-        selectionManager: SelectionManager? = nil
-    ) -> TodoItem {
-        let predecessor = todoItemsCache.values
-            .filter {
-                $0.containerKindRaw == item.containerKindRaw
-                    && $0.dayDate == item.dayDate
-                    && $0.sortOrder < item.sortOrder
-            }
-            .max(by: { $0.sortOrder < $1.sortOrder })
-
-        return createItem(
-            dayDate: item.dayDate,
-            afterItem: predecessor,
-            indentLevel: item.indentLevel,
-            containerKind: item.containerKind,
-            insertAtBeginning: predecessor == nil,
-            selectionManager: selectionManager
-        )
-    }
-
-    /// 把 `item` 的 title 在光标处切开。原 item 留下 `newCurrentTitle`，
-    /// 紧邻其下方插入一条 indent + 1 的子项（已达 max 时降级为同级 sibling），
-    /// title = `childTitle`。两个操作合并为 1 步撤销。
     @discardableResult
     func splitItem(
-        _ item: TodoItem,
-        newCurrentTitle: String,
-        childTitle: String,
+        _ item: TodoItem, newCurrentTitle: String, childTitle: String,
         selectionManager: SelectionManager? = nil
     ) -> TodoItem? {
-        guard todoItemsCache[item.id] === item else { return nil }
-        let before = TodoItemSnapshot(from: item)
-        let newIndent = min(item.indentLevel + 1, TodoItem.maxIndentLevel)
-        let destinationItems = items(in: destination(for: item))
-        guard destinationItems.contains(where: { $0.id == item.id }) else {
-            return nil
+        insert(
+            title: childTitle, day: item.dayDate, kind: item.containerKind,
+            indent: min(item.indentLevel + 1, TodoItem.maxIndentLevel), anchor: item,
+            replacingTitle: newCurrentTitle, manager: selectionManager, action: "拆分"
+        )
+    }
+
+    private func insert(
+        title: String = "", completed: Bool = false, day: Date, kind: TodoContainerKind,
+        indent: Int?, anchor: TodoItem?, before: Bool = false, atStart: Bool = false,
+        replacingTitle: String? = nil, manager: SelectionManager?,
+        selection: TodoTextSelection? = nil, action: String = "新建"
+    ) -> TodoItem? {
+        let rows = items(in: .init(kind: kind, date: day))
+        let anchorIndex = anchor.flatMap { item in rows.firstIndex { $0.id == item.id } }
+        if replacingTitle != nil || indent == nil {
+            guard let anchorIndex, rows[anchorIndex] === anchor else { return nil }
         }
-        let childSortOrder = newItemSortOrder(
-            afterItem: item,
-            in: destinationItems,
-            insertAtBeginning: false
+        let index = anchorIndex.map { before ? $0 : $0 + 1 } ?? (atStart ? 0 : rows.count)
+        let depth: Int
+        if let indent {
+            depth = indent
+        } else {
+            guard let anchor else { return nil }
+            // 回车紧邻父项插入时，跟随第一个子项。空行继续同级。
+            let hasChildren = index < rows.count && (replacingTitle != nil || !anchor.title.isEmpty)
+                && TodoHierarchyBlockEngine.normalizedIndentLevels(in: rows)[index - 1] < rows[index].indentLevel
+            depth = min(anchor.indentLevel + (hasChildren ? 1 : 0), TodoItem.maxIndentLevel)
+        }
+        let order = TodoInsertionOrder(count: 1, at: index, in: rows, by: \.sortOrder)
+        let snapshot = TodoItemSnapshot(
+            title: title, isCompleted: completed, indentLevel: depth, sortOrder: order.inserted[0],
+            containerKindRaw: kind.rawValue, dayDate: Calendar.current.startOfDay(for: day)
         )
-        let childSnapshot = TodoItemSnapshot(
-            title: childTitle,
-            indentLevel: newIndent,
-            sortOrder: childSortOrder,
-            containerKindRaw: item.containerKindRaw,
-            dayDate: item.dayDate
-        )
-        let selectionTransitions: [TodoSelectionTransition] = selectionManager.map { manager in
-            [
-                TodoSelectionTransition(
-                    selectionManager: manager,
-                    before: TodoSelectionState(selectionManager: manager),
-                    after: TodoSelectionState(focusing: childSnapshot.id)
+        let selections: [TodoSelectionTransition] = manager.map { manager in
+            let previous = selection.map {
+                TodoSelectionState(
+                    focusedItemId: manager.focusedItemId, selectedItemIds: manager.selectedItemIds,
+                    lastSelectedId: manager.lastSelectedId, cursorPosition: $0.location, textSelectionLength: $0.length
                 )
-            ]
+            } ?? TodoSelectionState(selectionManager: manager)
+            return [.init(selectionManager: manager, before: previous, after: .init(focusing: snapshot.id))]
         } ?? []
         let operation = TodoOperationUnit(
-            actionName: "拆分",
-            itemTransitions: [
-                TodoItemTransition(before: nil, after: childSnapshot),
-                TodoItemTransition(before: before, after: before.replacing(title: newCurrentTitle))
-            ],
-            selectionTransitions: selectionTransitions
+            actionName: action,
+            itemTransitions: order.adjustments(in: rows, replacing: anchor, title: replacingTitle)
+                + [.init(before: nil, after: snapshot)],
+            selectionTransitions: selections
         )
         guard undoManager.perform(operation, store: self) else { return nil }
-        return todoItemsCache[childSnapshot.id]
+        return todoItemsCache[snapshot.id]
     }
 
     /// 删除待办事项
     func deleteItem(_ item: TodoItem) {
-        let destinationItems = items(in: destination(for: item))
-        guard
-            let itemIndex = destinationItems.firstIndex(where: { $0.id == item.id }),
-            let block = TodoHierarchyBlockEngine.block(startingAt: itemIndex, in: destinationItems)
-        else { return }
-
-        deleteItemsAsBatch(block.range.map { destinationItems[$0] })
+        guard todoItemsCache[item.id] === item else { return }
+        deleteItemsAsBatch([item])
     }
 
-    /// 操作单元应用已完成完整前态检查后，删除记录好的待办。
-    /// 普通用户操作不得调用此方法，必须先形成操作单元。
-    func deleteItemForOperationApplication(_ item: TodoItem) {
-        let scheduledDate: Date? = item.containerKind == .scheduled ? item.dayDate : nil
-        todoItemsCache.removeValue(forKey: item.id)
-        modelContext?.delete(item)
-        if let scheduledDate {
-            cleanupSectionIfEmpty(scheduledDate: scheduledDate)
+    func deleteItemsForOperationApplication(_ items: [TodoItem]) {
+        var dates = Set<Date>()
+        for item in items {
+            if item.containerKind == .scheduled { dates.insert(item.dayDate) }
+            uncache(item)
+            modelContext?.delete(item)
         }
-        refreshTrigger += 1
-        scheduleSave()
+        for date in dates { cleanupSectionIfEmpty(scheduledDate: date) }
     }
 
     /// 批量删除若干 item，注册单步撤销（"批量删除"）。
@@ -307,46 +165,26 @@ extension TodoStore {
     @discardableResult
     func restoreItems(from snapshots: [TodoItemSnapshot]) -> Bool {
         guard snapshots.isEmpty == false else { return true }
-        // 正常情况下先落盘 pending delete，避免与下方 insert 撞 @Attribute(.unique) UUID。
-        // 若写盘已失败，先记住用户眼前的完整结果，再回到上次确认状态并重建该结果，
-        // 避免同一上下文中同时保留待删除对象和同身份的新对象。
-        let pendingSnapshots = todoItemsCache.values.map(TodoItemSnapshot.init(from:))
-        if flushPendingChangesSync() == false {
-            let restoredIds = Set(snapshots.map(\.id))
-            let deletedItemIds = Set(
-                modelContext?.deletedModelsArray.compactMap { ($0 as? TodoItem)?.id } ?? []
+        // 只有同一身份的待删除记录会和 SwiftData 唯一键冲突。新行沿用合并保存。
+        let deleted = modelContext?.deletedModelsArray.compactMap { ($0 as? TodoItem)?.id } ?? []
+        if !deleted.isEmpty, !Set(deleted).isDisjoint(with: snapshots.map(\.id)), !flushPendingChangesSync() {
+            return restoreItemsAfterFailedSave(
+                existingSnapshots: todoItemsCache.values.map(TodoItemSnapshot.init(from:)),
+                restoredSnapshots: snapshots
             )
-            if restoredIds.isDisjoint(with: deletedItemIds) == false {
-                return restoreItemsAfterFailedSave(
-                    existingSnapshots: pendingSnapshots,
-                    restoredSnapshots: snapshots
-                )
-            }
         }
         guard snapshots.allSatisfy({ todoItemsCache[$0.id] == nil }) else { return false }
 
         for snapshot in snapshots {
-            let restoredItem = TodoItem(
-                id: snapshot.id,
-                title: snapshot.title,
-                isCompleted: snapshot.isCompleted,
-                indentLevel: snapshot.indentLevel,
-                sortOrder: snapshot.sortOrder,
-                containerKindRaw: snapshot.containerKindRaw,
-                dayDate: snapshot.dayDate,
-                createdAt: snapshot.createdAt,
-                updatedAt: .now
-            )
+            let restoredItem = snapshot.makeItem()
 
             if restoredItem.containerKind == .scheduled {
                 _ = ensureSectionMaterialized(for: restoredItem.dayDate)
             }
 
-            todoItemsCache[restoredItem.id] = restoredItem
+            cache(restoredItem)
             modelContext?.insert(restoredItem)
         }
-        refreshTrigger += 1
-        scheduleSave()
         return true
     }
 
@@ -415,26 +253,10 @@ extension TodoStore {
         for snapshot in desiredSnapshots.values {
             let item: TodoItem
             if let persistedItem = persistedItems[snapshot.id] {
-                persistedItem.title = snapshot.title
-                persistedItem.isCompleted = snapshot.isCompleted
-                persistedItem.indentLevel = snapshot.indentLevel
-                persistedItem.sortOrder = snapshot.sortOrder
-                persistedItem.containerKindRaw = snapshot.containerKindRaw
-                persistedItem.dayDate = snapshot.dayDate
-                persistedItem.updatedAt = .now
+                snapshot.apply(to: persistedItem)
                 item = persistedItem
             } else {
-                item = TodoItem(
-                    id: snapshot.id,
-                    title: snapshot.title,
-                    isCompleted: snapshot.isCompleted,
-                    indentLevel: snapshot.indentLevel,
-                    sortOrder: snapshot.sortOrder,
-                    containerKindRaw: snapshot.containerKindRaw,
-                    dayDate: snapshot.dayDate,
-                    createdAt: snapshot.createdAt,
-                    updatedAt: .now
-                )
+                item = snapshot.makeItem()
                 modelContext.insert(item)
             }
             rebuiltItems[item.id] = item
@@ -465,10 +287,8 @@ extension TodoStore {
             modelContext.insert(section)
         }
 
-        todoItemsCache = rebuiltItems
+        replaceItems(rebuiltItems)
         daySectionsCache = rebuiltSections
-        refreshTrigger += 1
-        scheduleSave()
         return true
     }
 
@@ -486,27 +306,24 @@ extension TodoStore {
             guard item.containerKind == .scheduled else { return nil }
             return Calendar.current.startOfDay(for: item.dayDate)
         })
-        for snapshot in snapshots
-        where (TodoContainerKind(rawValue: snapshot.containerKindRaw) ?? .scheduled) == .scheduled
-            && !explicitlyManagedDates.contains(Calendar.current.startOfDay(for: snapshot.dayDate)) {
-            _ = ensureSectionMaterialized(for: snapshot.dayDate)
+        let targetDates = Set(snapshots.compactMap { snapshot -> Date? in
+            guard (TodoContainerKind(rawValue: snapshot.containerKindRaw) ?? .scheduled) == .scheduled else { return nil }
+            return Calendar.current.startOfDay(for: snapshot.dayDate)
+        })
+        for date in targetDates.subtracting(explicitlyManagedDates) {
+            ensureSectionMaterialized(for: date)
         }
 
         for (item, snapshot) in zip(items, snapshots) {
-            item.title = snapshot.title
-            item.isCompleted = snapshot.isCompleted
-            item.indentLevel = snapshot.indentLevel
-            item.sortOrder = snapshot.sortOrder
-            item.containerKindRaw = snapshot.containerKindRaw
-            item.dayDate = snapshot.dayDate
-            item.updatedAt = .now
+            let changesList = item.dayDate != snapshot.dayDate || item.containerKindRaw != snapshot.containerKindRaw
+            if changesList { removeFromIndex(item) }
+            snapshot.apply(to: item)
+            if changesList { cache(item) }
         }
 
-        for date in sourceScheduledDates.subtracting(explicitlyManagedDates) {
+        for date in sourceScheduledDates.subtracting(explicitlyManagedDates).subtracting(targetDates) {
             cleanupSectionIfEmpty(scheduledDate: date)
         }
-        refreshTrigger += 1
-        scheduleSave()
         return true
     }
 
@@ -578,4 +395,21 @@ extension TodoStore {
         )
     }
 
+}
+
+private extension TodoItemSnapshot {
+    func makeItem() -> TodoItem {
+        TodoItem(id: id, title: title, isCompleted: isCompleted, indentLevel: indentLevel, sortOrder: sortOrder,
+                 containerKindRaw: containerKindRaw, dayDate: dayDate, createdAt: createdAt, updatedAt: .now)
+    }
+
+    func apply(to item: TodoItem) {
+        if item.title != title { item.title = title }
+        if item.isCompleted != isCompleted { item.isCompleted = isCompleted }
+        if item.indentLevel != indentLevel { item.indentLevel = indentLevel }
+        if item.sortOrder != sortOrder { item.sortOrder = sortOrder }
+        if item.containerKindRaw != containerKindRaw { item.containerKindRaw = containerKindRaw }
+        if item.dayDate != dayDate { item.dayDate = dayDate }
+        item.updatedAt = .now
+    }
 }

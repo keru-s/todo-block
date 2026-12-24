@@ -307,7 +307,8 @@ final class TodoUndoManager {
         let sectionChanges = affectedDates.compactMap { date -> TodoDaySectionTransition? in
             let before = previousByDate[date]
             let after = store.daySection(on: date).map(TodoDaySectionSnapshot.init)
-            guard (before == nil) != (after == nil) || (before != nil && emptyDates.contains(date))
+            // 旧库可能先有待办、后补分组。撤销插入时仍需保留其他待办的分组。
+            guard (emptyDates.contains(date) && after != nil) || (before != nil && after == nil)
             else { return nil }
             return TodoDaySectionTransition(date: date, before: before, after: after)
         }
@@ -337,20 +338,7 @@ final class TodoUndoManager {
         displayScope: TodoHistoryDisplayScope,
         store: TodoStore
     ) -> TodoHistoryExecutionResult? {
-        while let unit = undoHistory.popLast() {
-            guard displayScope.canDisplay(unit) else {
-                undoHistory.append(unit)
-                return nil
-            }
-            guard canApply(unit, target: .before, store: store) else { continue }
-            guard apply(unit, target: .before, store: store) else { continue }
-            redoHistory.append(unit)
-            store.scheduleSave()
-            return TodoHistoryExecutionResult(
-                presentationResult: applicationResult(of: unit, target: .before, store: store)
-            )
-        }
-        return nil
+        traverse(.before, scope: displayScope, store: store)
     }
 
     @discardableResult
@@ -364,18 +352,19 @@ final class TodoUndoManager {
         displayScope: TodoHistoryDisplayScope,
         store: TodoStore
     ) -> TodoHistoryExecutionResult? {
-        while let unit = redoHistory.popLast() {
-            guard displayScope.canDisplay(unit) else {
-                redoHistory.append(unit)
-                return nil
-            }
-            guard canApply(unit, target: .after, store: store) else { continue }
-            guard apply(unit, target: .after, store: store) else { continue }
-            undoHistory.append(unit)
+        traverse(.after, scope: displayScope, store: store)
+    }
+
+    private func traverse(
+        _ target: TodoOperationValueTarget, scope: TodoHistoryDisplayScope, store: TodoStore
+    ) -> TodoHistoryExecutionResult? {
+        while let unit = target == .before ? undoHistory.last : redoHistory.last {
+            guard scope.canDisplay(unit) else { return nil }
+            if target == .before { undoHistory.removeLast() } else { redoHistory.removeLast() }
+            guard canApply(unit, target: target, store: store), apply(unit, target: target, store: store) else { continue }
+            if target == .before { redoHistory.append(unit) } else { undoHistory.append(unit) }
             store.scheduleSave()
-            return TodoHistoryExecutionResult(
-                presentationResult: applicationResult(of: unit, target: .after, store: store)
-            )
+            return TodoHistoryExecutionResult(presentationResult: applicationResult(of: unit, target: target, store: store))
         }
         return nil
     }
@@ -467,11 +456,11 @@ final class TodoUndoManager {
         guard store.applyExistingItemSnapshots(
             updateSnapshots, explicitlyManagedDates: Set(unit.daySectionTransitions.map(\.date))
         ) else { return false }
-        for itemId in deleteIds {
-            guard let item = store.todoItemsCache[itemId] else { return false }
-            store.deleteItemForOperationApplication(item)
-        }
+        let deleted = deleteIds.compactMap { store.todoItemsCache[$0] }
+        guard deleted.count == deleteIds.count else { return false }
+        store.deleteItemsForOperationApplication(deleted)
         store.applyDaySectionTransitions(unit.daySectionTransitions, target: target)
+        store.refreshTrigger += 1
         unit.selectionTransitions.forEach { $0.apply(for: target) }
         return true
     }
@@ -560,14 +549,8 @@ final class TodoUndoManager {
     }
 
     private func destination(for snapshot: TodoItemSnapshot) -> TodoDropDestination {
-        switch TodoContainerKind(rawValue: snapshot.containerKindRaw) ?? .scheduled {
-        case .scheduled:
-            .scheduled(date: snapshot.dayDate)
-        case .longTermUrgent:
-            .longTerm(isUrgent: true)
-        case .longTermImportant:
-            .longTerm(isUrgent: false)
-        }
+        TodoDropDestination(kind: TodoContainerKind(rawValue: snapshot.containerKindRaw) ?? .scheduled,
+                            date: snapshot.dayDate)
     }
 }
 

@@ -24,6 +24,39 @@ func findings(_ path: String, source: String) -> [String] {
         }
     }
 
+    if path.hasSuffix("/todo_blockApp.swift") || path.hasSuffix("/MenuBarStatusItemBootstrapView.swift") {
+        let name = path.hasSuffix("/todo_blockApp.swift") ? "Window" : "openWindow"
+        let targets = tokens.compactMap { token -> String? in
+            guard token.text == name,
+                  let call = token.parent?.parent?.as(FunctionCallExprSyntax.self),
+                  let id = call.arguments.first(where: { $0.label?.text == "id" }) else { return nil }
+            return id.expression.trimmedDescription
+        }
+        if !targets.contains(#""mainWindow""#) {
+            errors.append("\(path): 菜单与主窗口的场景标识必须匹配")
+        }
+    }
+    if path.hasSuffix("/SidebarRows.swift") || path.hasSuffix("/SidebarView.swift") {
+        for token in tokens where token.text == "Text" {
+            guard let call = token.parent?.parent?.as(FunctionCallExprSyntax.self),
+                  let argument = call.arguments.first, argument.label?.text != "verbatim",
+                  argument.expression.is(StringLiteralExprSyntax.self),
+                  argument.expression.tokens(viewMode: .sourceAccurate).contains(where: {
+                      $0.text == "year" || $0.text == "yearToShow"
+                  }) else { continue }
+            errors.append("\(path): 年份直接显示原数字，避免本地化插入千分位")
+        }
+    }
+    if path.hasSuffix("/TodoEditorViewController.swift") {
+        for token in tokens where token.text == "itemFrames" && token.parent?.is(DeclReferenceExprSyntax.self) == true {
+            guard token.parent?.parent?.is(MemberAccessExprSyntax.self) == true else { continue }
+            var node = token.parent
+            while let parent = node, !parent.is(FunctionDeclSyntax.self) { node = parent.parent }
+            if node?.as(FunctionDeclSyntax.self)?.name.text != "updateDrop" {
+                errors.append("\(path): 只在刷新拖动落点时收集行坐标")
+            }
+        }
+    }
     if path.hasSuffix("/SidebarView.swift") {
         for call in tree.tokens(viewMode: .sourceAccurate) where call.text == "SidebarWaterlight" {
             var node = call.parent
@@ -46,7 +79,7 @@ func findings(_ path: String, source: String) -> [String] {
             }
         }
     }
-    if path.hasPrefix("todo blockTests/") {
+    if path.hasPrefix("todo blockTests/") || path.hasPrefix("scripts/benchmarks/") {
         if path != "todo blockTests/TestStore.swift" {
             for pattern in ["ModelConfiguration (", "ModelContainer (", "TodoModelContainerFactory"] {
                 check(pattern, "测试使用 TestStore 的内存容器或临时库")
@@ -88,7 +121,7 @@ func findings(_ path: String, source: String) -> [String] {
                         "ModelContainer . init (", "TodoUndoManager (", "UndoManager ("] {
             check(pattern, "视图不得自行写存储、建立历史或注册命令")
         }
-        for cache in ["todoItemsCache", "daySectionsCache"] {
+        for cache in ["todoItemsCache", "daySectionsCache", "cache (", "uncache (", "replaceItems (", "removeFromIndex ("] {
             check(". " + cache, "视图通过 TodoStore 的查询和操作访问待办")
         }
         if path != "todo block/Views/Shared/TodoPreviewSupport.swift" {
@@ -112,6 +145,14 @@ let menu = "todo block/Views/MenuBar/MenuBarStatusItemController.swift"
 let test = "todo blockUITests/Example.swift"
 for (path, source, expected) in [
     (view, "store /* x */ .todoItemsCache[id] = row\nstore.daySectionsCache.removeAll()", 2),
+    ("todo block/Views/MenuBar/MenuBarStatusItemBootstrapView.swift", #"openWindow(id: "missing")"#, 1),
+    ("todo block/Views/MenuBar/MenuBarStatusItemBootstrapView.swift", #"openWindow(id: "mainWindow")"#, 0),
+    ("todo block/Views/Main/SidebarRows.swift", #"Text("\(year) 年")"#, 1),
+    ("todo block/Views/Main/SidebarRows.swift", #"Text(verbatim: "\(year) 年")"#, 0),
+    ("todo block/Views/AppKitEditor/TodoEditorViewController.swift", "func draw() { row.itemFrames(in: view) }", 1),
+    ("todo block/Views/AppKitEditor/TodoEditorViewController.swift", "func updateDrop() { row.itemFrames(in: view) }", 0),
+    (view, "store.cache(item); store.removeFromIndex(item)", 2),
+    ("scripts/benchmarks/B.swift", "NSApp.activate()", 1),
     (view, "let container = try ModelContainer(for: Item.self)", 1),
     ("todo block/Views/Main/SidebarView.swift", "SidebarWaterlight().allowsHitTesting(false)", 1),
     ("todo block/Views/Main/SidebarView.swift", "VStack { SidebarWaterlight() }.allowsHitTesting(false).accessibilityHidden(true)", 0),
@@ -134,7 +175,7 @@ for (path, source, expected) in [
 }
 
 var paths = ["todo block/todo_blockApp.swift"]
-for directory in ["todo block/Views", "todo block/Services", "todo block/Models", "todo blockTests", "todo blockUITests"] {
+for directory in ["todo block/Views", "todo block/Services", "todo block/Models", "todo blockTests", "todo blockUITests", "scripts/benchmarks"] {
     let files = try FileManager.default.subpathsOfDirectory(atPath: directory).filter { $0.hasSuffix(".swift") }
     precondition(!files.isEmpty, directory)
     paths += files.map { directory + "/" + $0 }
@@ -143,3 +184,29 @@ let errors = try paths.sorted().flatMap { try findings($0, source: String(conten
 for error in errors { print(error) }
 if !errors.isEmpty { exit(1) }
 print("架构检查通过，已检查 \(paths.count) 个 Swift 文件")
+
+// 防止历史回归表在测试重命名或删除后继续标记为已覆盖。
+let records = try String(contentsOfFile: "docs/audit/regressions.tsv", encoding: .utf8)
+    .split(separator: "\n").dropFirst()
+var revisions = Set<Substring>()
+let testNames = try Set(paths.filter { $0.hasPrefix("todo blockTests/") }.flatMap { path in
+    let suite = URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent
+    let source = try String(contentsOfFile: path, encoding: .utf8)
+    return Parser.parse(source: source).tokens(viewMode: .sourceAccurate).compactMap { token -> String? in
+        guard let function = token.parent?.as(FunctionDeclSyntax.self), function.name.id == token.id,
+              token.text.hasPrefix("test") else { return nil }
+        return suite + "/" + token.text
+    }
+})
+for record in records {
+    let fields = record.split(separator: "\t")
+    guard fields.count == 4, revisions.insert(fields[0]).inserted else {
+        print("历史修复记录重复或字段缺失，\(record)")
+        exit(1)
+    }
+    if ["属性", "部分"].contains(fields[2]), !testNames.contains(String(fields[3])) {
+        print("历史修复 \(fields[0]) 对应的测试不存在，\(fields[3])")
+        exit(1)
+    }
+}
+print("已核对 \(records.count) 条历史记录的测试引用")

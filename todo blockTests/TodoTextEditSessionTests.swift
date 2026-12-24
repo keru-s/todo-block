@@ -73,9 +73,9 @@ final class TodoTextEditSessionTests: XCTestCase {
         store.undoManager.clear()
 
         actions.titleChanged(item.id, event("a", "ab", 1, 2, .insertion))
-        actions.moveFocus(item.id, .down, 2, nil)
+        actions.moveFocus(itemId: item.id, direction: .down, cursorPosition: 2, horizontalOffset: nil)
         XCTAssertEqual(selectionManager.focusedItemId, second.id)
-        actions.moveFocus(second.id, .up, 0, nil)
+        actions.moveFocus(itemId: second.id, direction: .up, cursorPosition: 0, horizontalOffset: nil)
         XCTAssertEqual(selectionManager.focusedItemId, item.id)
         actions.titleChanged(item.id, event("ab", "abc", 2, 3, .insertion))
 

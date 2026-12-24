@@ -59,7 +59,14 @@ struct TodoDaySectionTransition {
 /// 与 TodoStore CRUD 解耦，让"item 写路径触发 section 维护"的逻辑集中在一处。
 extension TodoStore {
     func daySection(on date: Date) -> DaySection? {
-        validDaySections.first { Calendar.current.isDate($0.date, inSameDayAs: date) }
+        let calendar = Calendar.current
+        if let id = lastSectionID, let section = daySectionsCache[id], isValid(model: section),
+           calendar.isDate(section.date, inSameDayAs: date) { return section }
+        let section = daySectionsCache.values.first {
+            isValid(model: $0) && calendar.isDate($0.date, inSameDayAs: date)
+        }
+        lastSectionID = section?.id
+        return section
     }
 
     func canChangeSectionDate(from sourceDate: Date, to targetDate: Date) -> Bool {
@@ -117,7 +124,6 @@ extension TodoStore {
                 modelContext?.delete(current)
             }
         }
-        refreshTrigger += 1
     }
 
     /// 获取或创建今日的 DaySection
@@ -161,11 +167,7 @@ extension TodoStore {
         let targetDate = Calendar.current.startOfDay(for: scheduledDate)
         guard let section = daySection(on: targetDate) else { return }
 
-        let hasItems = validTodoItems.contains { item in
-            item.containerKind == .scheduled
-                && Calendar.current.isDate(item.dayDate, inSameDayAs: targetDate)
-        }
-        guard hasItems == false else { return }
+        guard items(for: targetDate).isEmpty else { return }
 
         daySectionsCache.removeValue(forKey: section.id)
         modelContext?.delete(section)

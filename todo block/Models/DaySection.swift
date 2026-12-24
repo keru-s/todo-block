@@ -42,13 +42,6 @@ final class DaySection {
         }
     }
     
-    /// 获取所属月份（用于按月分组）
-    var yearMonth: String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM"
-        return formatter.string(from: date)
-    }
-    
     /// 获取所属年份
     var year: Int {
         Calendar.current.component(.year, from: date)

@@ -143,7 +143,7 @@ enum TodoBackupMutationSafety {
             updatedAt: snapshot.updatedAt
         )
         modelContext.insert(item)
-        store.todoItemsCache[item.id] = item
+        store.cache(item)
     }
 
     static func insert(

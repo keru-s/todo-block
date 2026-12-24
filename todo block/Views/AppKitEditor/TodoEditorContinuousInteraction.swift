@@ -77,10 +77,6 @@ final class TodoEditorContinuousInteraction {
         activeState?.kind
     }
 
-    var activeToken: TodoEditorContinuousInteractionToken? {
-        activeState?.token
-    }
-
     var lastValidLocation: CGPoint? {
         activeState?.lastValidLocation
     }

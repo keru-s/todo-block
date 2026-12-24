@@ -587,7 +587,7 @@ final class TodoEditorRowViewTests: XCTestCase {
         let item = TodoItem(title: "键盘入口")
         var indentedItemId: UUID?
         var outdentedItemId: UUID?
-        var focusMoves: [(UUID, TodoEditorFocusMoveDirection, Int, CGFloat?)] = []
+        var focusMoves: [(UUID, VerticalMoveDirection, Int, CGFloat?)] = []
         var itemMoves: [(UUID, TodoParentChildGroupMoveDirection)] = []
         let entry = makeEntry(
             indent: { itemId in indentedItemId = itemId },
@@ -826,8 +826,7 @@ final class TodoEditorRowViewTests: XCTestCase {
             guard itemId == item.id else { return }
             selectionManager.handleSelect(
                 item: item,
-                allItems: [item],
-                shiftPressed: shiftPressed,
+                extendingIn: shiftPressed ? [item].map(\.id) : nil,
                 cursorPosition: cursorPosition
             )
             },
@@ -868,7 +867,7 @@ final class TodoEditorRowViewTests: XCTestCase {
         rowView.onSelectionDragBeganResult = { (itemId: UUID, _: NSPoint) in
             beganCount += 1
             guard itemId == item.id else { return nil }
-            selectionManager.beginDragSelection(item: item, allItems: [item])
+            selectionManager.beginDragSelection(item: item)
             return token
         }
         rowView.onSelectionDragCancelled = { _ in
@@ -1082,8 +1081,7 @@ final class TodoEditorRowViewTests: XCTestCase {
                 guard itemId == item.id else { return }
                 selectionManager.handleSelect(
                     item: item,
-                    allItems: [otherItem, item],
-                    shiftPressed: shiftPressed,
+                    extendingIn: shiftPressed ? [otherItem, item].map(\.id) : nil,
                     cursorPosition: cursorPosition
                 )
             },
@@ -1358,6 +1356,66 @@ final class TodoEditorRowViewTests: XCTestCase {
         XCTAssertEqual(additions, [.longTerm(isUrgent: true), .longTerm(isUrgent: false)])
     }
 
+    func testRepeatedSnapshotsKeepRowsAndRefreshStylesForEveryUTF16Unit() throws {
+        let selection = SelectionManager()
+        let entry = makeEntry()
+        let section = DaySection(date: .now)
+        let item = TodoItem(title: "draft", dayDate: section.date)
+        let controller = TodoEditorViewController()
+        for title in ["English", "中文", "🌊e\u{301}", "多行\n换行"] {
+            for completed in [false, true, false] {
+                item.title = title
+                item.isCompleted = completed
+                let snapshot = TodoEditorSectionSnapshot(section: section, items: [item], selectionManager: selection)
+                controller.update(sections: [snapshot], emptyTitle: "", editorEntry: entry)
+                let row = try XCTUnwrap(firstSubview(of: TodoEditorRowView.self, in: controller.view))
+                let field = try XCTUnwrap(firstSubview(of: TodoEditorTextView.self, in: row))
+                let constraints = allConstraintIdentities(in: row)
+                for _ in 0..<5 {
+                    controller.update(sections: [snapshot], emptyTitle: "", editorEntry: entry)
+                    XCTAssertTrue(firstSubview(of: TodoEditorRowView.self, in: controller.view) === row)
+                    XCTAssertEqual(allConstraintIdentities(in: row), constraints)
+                    XCTAssertEqual(field.string, title)
+                    for i in 0..<title.utf16.count {
+                        let style = field.textStorage?.attribute(.strikethroughStyle, at: i, effectiveRange: nil) as? Int
+                        XCTAssertEqual(style ?? 0, completed ? NSUnderlineStyle.single.rawValue : 0)
+                    }
+                }
+            }
+        }
+    }
+
+    func testHeaderKeepsDateAndEditingStateAcrossWidthsAndDayChanges() throws {
+        let calendar = Calendar.current
+        for year in [2023, 2024, 2025, 2026] {
+            let date = try XCTUnwrap(calendar.date(from: DateComponents(year: year, month: 12, day: 31)))
+            let section = DaySection(date: date)
+            let snapshot = TodoEditorSectionSnapshot(section: section, items: [TodoItem(title: "test", dayDate: date)],
+                                                       selectionManager: SelectionManager())
+            let controller = TodoEditorViewController()
+            let entry = makeEntry()
+            controller.update(sections: [snapshot], emptyTitle: "", editorEntry: entry, referenceDay: date)
+            let field = try XCTUnwrap(firstSubview(of: TodoEditorTextView.self, in: controller.view))
+            field.string = "尚未提交"
+            for (delta, expected) in [(1, "昨天"), (0, "今天"), (2, "12 月 31 日")] {
+                let next = try XCTUnwrap(calendar.date(byAdding: .day, value: delta, to: date))
+                controller.update(sections: [snapshot], emptyTitle: "", editorEntry: entry, referenceDay: next)
+                XCTAssertEqual(firstSubview(of: TodoEditorSectionHeader.self, in: controller.view)?.titleButton.title, expected)
+                XCTAssertEqual(field.string, "尚未提交")
+            }
+            for width in [285, 320, 480, 720] {
+                section.title = String(repeating: "日期", count: width / 5)
+                let header = TodoEditorSectionHeader(frame: NSRect(x: 0, y: 0, width: width, height: 30))
+                header.apply(.init(section: section, items: [TodoItem(title: "test", dayDate: date)],
+                                   selectionManager: SelectionManager()))
+                header.layoutSubtreeIfNeeded()
+                let label = try XCTUnwrap(header.arrangedSubviews.compactMap { $0 as? NSTextField }.first)
+                XCTAssertGreaterThanOrEqual(label.frame.width, label.intrinsicContentSize.width - 1)
+                XCTAssertGreaterThan(header.titleButton.frame.width, 40)
+            }
+        }
+    }
+
     private func makeEntry(
         access: TodoEditorAccess = .editable,
         claimCurrentList: @escaping () -> Bool = { true },
@@ -1383,14 +1441,14 @@ final class TodoEditorRowViewTests: XCTestCase {
         toggleCompleted: @escaping (UUID) -> Void = { _ in },
         indent: @escaping (UUID) -> Void = { _ in },
         outdent: @escaping (UUID) -> Void = { _ in },
-        moveFocus: @escaping (UUID, TodoEditorFocusMoveDirection, Int, CGFloat?) -> Void = { _, _, _, _ in },
+        moveFocus: @escaping (UUID, VerticalMoveDirection, Int, CGFloat?) -> Void = { _, _, _, _ in },
         moveItemByKeyboard: @escaping (UUID, TodoParentChildGroupMoveDirection) -> Void = { _, _ in },
         moveDraggedItem: @escaping (UUID, TodoDropDestination, Int, Int) -> Void = { _, _, _, _ in },
         moveDraggedItemToSidebar: @escaping (UUID, SidebarDestination) -> Void = { _, _ in },
         sectionDateChanged: @escaping (UUID, Date) -> Void = { _, _ in }
     ) -> TodoEditorEntry {
-        TodoEditorEntry(
-            access: access,
+        guard access.isEditable else { return .readOnly }
+        return TodoEditorEntry(.init(
             claimCurrentList: claimCurrentList,
             titleChanged: titleChanged,
             textSelectionChanged: textSelectionChanged,
@@ -1418,8 +1476,8 @@ final class TodoEditorRowViewTests: XCTestCase {
             moveDraggedItem: moveDraggedItem,
             moveDraggedItemToSidebar: moveDraggedItemToSidebar,
             sectionDateChanged: sectionDateChanged,
-            beforeExplicitAction: beforeExplicitAction
-        )
+            canChangeSectionDate: { _, _ in false }
+        )).withBeforeExplicitAction(beforeExplicitAction)
     }
 
     private func mouseEvent(
