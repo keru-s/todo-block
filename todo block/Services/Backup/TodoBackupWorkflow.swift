@@ -57,6 +57,7 @@ enum TodoBackupImportApplyResult: Equatable, Sendable { case noChanges, applied 
         return try write.withContext { context in
             let checkpoint = makeExportDocument(from: store, calendar: calendar)
             do {
+                try TodoBackupImportPlanner.validate(checkpoint)
                 try recoveryStore.reconcileInterruptedConsumption(modelContext: context)
                 try recoveryStore.stage(checkpoint)
             } catch { throw TodoBackupImportError.recoveryPointCreationFailed(error.localizedDescription) }

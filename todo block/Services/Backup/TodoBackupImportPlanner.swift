@@ -4,6 +4,7 @@ enum TodoBackupValidationError: LocalizedError {
     case unsupportedFormat(String)
     case unsupportedVersion(Int)
     case duplicateTodoID(UUID)
+    case conflictingDaySectionID(UUID)
     case duplicateDaySectionID(UUID)
     case duplicateDaySectionDate(TodoBackupCalendarDate)
     case invalidIndentLevel(UUID, Int)
@@ -15,6 +16,7 @@ enum TodoBackupValidationError: LocalizedError {
         case .unsupportedFormat(let format): "这不是 Todo Block 全量备份：\(format)"
         case .unsupportedVersion(let version): "当前版本不支持备份格式版本 \(version)，请升级 Todo Block 后再导入。"
         case .duplicateTodoID(let id): "备份中存在重复待办身份：\(id.uuidString)"
+        case .conflictingDaySectionID(let id): "备份的日期分组与本地分组使用同一身份，但日期不同：\(id.uuidString)"
         case .duplicateDaySectionID(let id): "备份中存在重复日期分组身份：\(id.uuidString)"
         case .duplicateDaySectionDate(let date): "备份中同一日期存在多个日期分组：\(date.canonicalString)"
         case .invalidIndentLevel(let id, let level): "待办 \(id.uuidString) 的层级 \(level) 超出允许范围。"
@@ -79,8 +81,12 @@ enum TodoBackupValidationError: LocalizedError {
         let incoming = document.daySections.filter { occupied.contains($0.date) }
         let importedSectionDates = Set(incoming.map(\.date))
 
+        let localSectionIDs = Set(localSnapshot.daySections.map(\.id))
         for imported in incoming {
             guard let local = localSectionsByDate[imported.date] else {
+                guard !localSectionIDs.contains(imported.id) else {
+                    throw TodoBackupValidationError.conflictingDaySectionID(imported.id)
+                }
                 daySectionAdditions.append(imported)
                 continue
             }

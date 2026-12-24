@@ -738,6 +738,47 @@ final class TodoBackupImportApplyTests: XCTestCase {
 }
 
 extension TodoBackupImportApplyTests {
+    func testImportRejectsReusingLocalGroupIDForDifferentDate() throws {
+        let store = TodoStore.shared
+        let first = store.createItem(title: "original", dayDate: .now)
+        let section = try XCTUnwrap(store.daySection(on: first.dayDate))
+        let next = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: first.dayDate))
+        let incoming = TodoItem(title: "incoming", dayDate: next)
+        let group = DaySection(id: section.id, date: next, title: "incoming")
+        let doc = TodoBackupDocument(
+            exportedAt: .now, items: [TodoBackupWorkflow.snapshot(item: incoming)],
+            daySections: [TodoBackupWorkflow.snapshot(section: group)])
+        let data = try TodoBackupCodec.encode(doc)
+        XCTAssertThrowsError(try TodoBackupWorkflow.previewImport(data: data, into: store))
+        XCTAssertEqual(store.items(for: first.dayDate).map(\.id), [first.id])
+        XCTAssertNil(store.daySection(on: next))
+    }
+
+    func testInvalidLocalCheckpointBlocksOverwriteAndPreservesPreviousRecoveryPoint() throws {
+        let store = TodoStore.shared
+        let recovery = try makeRecoveryStore()
+        let item = store.createItem(title: "local", dayDate: .now)
+        let previous = TodoBackupWorkflow.makeExportDocument(from: store)
+        try recovery.stage(previous)
+        try recovery.promoteStaged()
+        let group = try XCTUnwrap(store.daySection(on: item.dayDate))
+        store.daySectionsCache.removeValue(forKey: group.id)
+        modelContainer?.mainContext.delete(group)
+        XCTAssertTrue(store.flushPendingChangesSync())
+
+        let incoming = TodoItem(id: item.id, title: "overwrite", dayDate: item.dayDate,
+                                updatedAt: item.updatedAt.addingTimeInterval(60))
+        let doc = TodoBackupDocument(
+            exportedAt: .now, items: [TodoBackupWorkflow.snapshot(item: incoming)], daySections: previous.daySections)
+        let plan = try TodoBackupWorkflow.previewImport(data: TodoBackupCodec.encode(doc), into: store)
+        XCTAssertThrowsError(try TodoBackupWorkflow.applyImport(plan: plan, into: store, recoveryStore: recovery)) {
+            guard case TodoBackupImportError.recoveryPointCreationFailed = $0 else { return XCTFail("\($0)") }
+        }
+        XCTAssertEqual(item.title, "local")
+        XCTAssertNil(store.daySection(on: item.dayDate))
+        XCTAssertEqual(try recovery.loadRecoveryPoint(), previous)
+    }
+
     func testImportWithoutScheduledItemsDoesNotCreateOrCleanUpEmptyDays() throws {
         let store = TodoStore.shared
         let recovery = try makeRecoveryStore()
