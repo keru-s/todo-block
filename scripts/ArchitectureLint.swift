@@ -132,7 +132,8 @@ func findings(_ path: String, source: String) -> [String] {
     }
     if path.hasPrefix("todo blockTests/") || path.hasPrefix("scripts/benchmarks/") {
         if path != "todo blockTests/TestStore.swift" {
-            for pattern in ["ModelConfiguration (", "ModelContainer (", "TodoModelContainerFactory"] {
+            for pattern in ["ModelConfiguration (", "ModelConfiguration . init (",
+                            "ModelContainer (", "ModelContainer . init (", "TodoModelContainerFactory"] {
                 check(pattern, "测试使用 TestStore 的内存容器或临时库")
             }
         }
@@ -236,6 +237,9 @@ for (path, source, expected) in [
     (view, "TodoStore.shared.undo()", 1),
     (view, "let other = store; other.redo(); other.modelContext.delete(item)", 2),
     ("todo blockTests/A.swift", "try ModelContainer(for: TodoItem.self)", 1),
+    ("todo blockTests/A.swift", "try ModelContainer.init(for: TodoItem.self)", 1),
+    ("scripts/benchmarks/A.swift", "ModelConfiguration.init(isStoredInMemoryOnly: false)", 1),
+    ("todo blockTests/A.swift", "let store: ModelContainer = try TestStore.memory()", 0),
     ("todo block/Models/A.swift", "let settings = UserDefaults.standard", 1),
     ("todo block/Services/TodoUndoManager.swift", "import AppKit", 1),
     ("todo blockTests/A.swift", "NSPasteboard.general.clearContents(); event.post(tap: .cghidEventTap)", 2),
