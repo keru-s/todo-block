@@ -9,7 +9,6 @@ import AppKit
     var onCompositionChange: ((Bool) -> Void)?
     var onInputSessionEnded: (() -> Void)?
     var shouldBeginCrossItemSelection: ((NSPoint) -> Bool)?
-    /// 连续交互入口。返回 nil 表示编辑器已有另一个连续交互。
     var onCrossItemSelectionBeganResult: ((NSPoint, Int) -> TodoEditorContinuousInteractionToken?)?
     var onCrossItemSelectionChanged: ((NSPoint, TodoEditorContinuousInteractionToken) -> Void)?
     var onCrossItemSelectionEnded: ((NSPoint?, TodoEditorContinuousInteractionToken) -> Void)?
@@ -215,7 +214,6 @@ import AppKit
     }
 
     func commitPendingTextInput() {
-        // 只允许本次同步收尾完成已有候选；返回后仍拒绝新的原生输入。
         isFinalizingPendingInput = true
         defer { isFinalizingPendingInput = false }
         if isComposingText { unmarkText() } else { reportCommittedTextIfNeeded() }
@@ -285,7 +283,6 @@ import AppKit
     private func handleReturn() -> Bool {
         let range = selectedRange()
         let original = string as NSString
-        // 选中后缀时，替换标题和新增行属于同一步。拒绝时保留原文及原选区。
         if range.length > 0, range.location > 0, NSMaxRange(range) == original.length {
             let prefix = original.substring(to: range.location)
             let action = EnterAction.insertSiblingBelowAfterTextReplacement(
@@ -363,8 +360,6 @@ import AppKit
     private func scheduleDictationFallbackEnd() {
         dictationEndTask?.cancel()
         dictationEndTask = Task { @MainActor [weak self] in
-            // Focus, keyboard, mouse and external commands end the session immediately.
-            // This conservative fallback only recovers an abnormally abandoned session.
             try? await Task.sleep(for: .seconds(30))
             guard Task.isCancelled == false else { return }
             self?.endCurrentInputSession()

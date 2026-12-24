@@ -12,11 +12,10 @@ nonisolated enum TodoContainerKind: String, Codable, CaseIterable, Sendable {
     @Attribute(.unique) var id: UUID = UUID()
     var title: String = ""
     var isCompleted: Bool = false
-    var indentLevel: Int = 0  // 0-4，最多 5 层（顶层为 0）
-    var sortOrder: Double = 0  // 用于拖拽排序
-
+    var indentLevel: Int = 0
+    var sortOrder: Double = 0
     var containerKindRaw: String = TodoContainerKind.scheduled.rawValue
-    var dayDate: Date = Date()  // 所属日期（只保留年月日）
+    var dayDate: Date = Date()
     var createdAt: Date = Date()
     var updatedAt: Date = Date()
 
@@ -39,14 +38,12 @@ nonisolated enum TodoContainerKind: String, Codable, CaseIterable, Sendable {
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }
-    /// 增加缩进层级
     func indent() {
         if indentLevel < Self.maxIndentLevel {
             indentLevel += 1
             updatedAt = Date()
         }
     }
-    /// 减少缩进层级
     func outdent() {
         if indentLevel > 0 {
             indentLevel -= 1

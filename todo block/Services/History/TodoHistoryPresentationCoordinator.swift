@@ -1,9 +1,5 @@
 import Foundation
 
-/// 用于区分同一逻辑列表的稳定参与身份。
-///
-/// 内建入口使用固定身份，因此视图重建后仍能识别已经处理过的定位；
-/// 临时入口则使用独立身份，避免彼此覆盖。
 enum TodoListParticipationIdentity: Hashable {
     case mainWindow, longTerm, menuBar
     case ephemeral(UUID)
@@ -42,7 +38,6 @@ private final class TodoHistoryPresentationObservationBox {
 
     private init() {}
 
-    /// 接收已经执行完成的历史结果。这里只发布可观察的数据，绝不决定窗口、导航或滚动。
     func present(_ result: TodoHistoryApplicationResult) {
         let sidebarDestination = Self.sidebarDestination(for: result.destination)
         let request = TodoHistoryRevealRequest(
@@ -53,16 +48,12 @@ private final class TodoHistoryPresentationObservationBox {
         notifyRevealRequestDidChange()
     }
 
-    /// 返回由调用方持有的观察令牌。协调器只弱持有令牌，令牌随调用方释放后不再接收变化。
     func observeRevealRequests(_ didChange: @escaping @MainActor () -> Void) -> TodoHistoryPresentationObservation {
         let observation = TodoHistoryPresentationObservation(didChange: didChange)
         revealObservations[observation.id] = TodoHistoryPresentationObservationBox(observation: observation)
         return observation
     }
 
-    /// 标记一个可见逻辑列表已处理当前定位请求。
-    ///
-    /// 已被新请求取代的旧请求不能再处理；同一逻辑列表重建后也不会重复定位。
     func consume(_ request: TodoHistoryRevealRequest, by participationIdentity: TodoListParticipationIdentity) -> Bool {
         guard let revealRequest, revealRequest.id == request.id else { return false }
         var handledIdentities = handledParticipationIdentities[request.id] ?? []

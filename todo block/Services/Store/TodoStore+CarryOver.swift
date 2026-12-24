@@ -3,13 +3,11 @@ import Foundation
 enum TodoCarryOverTrigger: Equatable { case automatic, userInitiated }
 
 extension TodoStore {
-    /// 查找最近一个日期在今天之前的 DaySection（不一定是严格的“昨天”）。
     func findPreviousDaySection() -> DaySection? {
         let today = Calendar.current.startOfDay(for: .now)
         return validDaySections.filter { $0.date < today }.max(by: { $0.date < $1.date })
     }
 
-    /// 结转未完成项。两边各自保留子项所需的父项，避免拆组后改变归属。
     @discardableResult func carryOverIncompleteItems(trigger: TodoCarryOverTrigger = .userInitiated) -> DaySection? {
         if trigger == .automatic, canRedo { return nil }
         guard let previousSection = findPreviousDaySection() else { return nil }

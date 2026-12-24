@@ -10,7 +10,6 @@ enum MarkdownTodoCodec {
     private static let indentUnit = 2
     private static let listLineRegex = try! NSRegularExpression(pattern: #"^([ \t]*)(?:[-*+]|\d+\.)\s+(?:\[( |x|X)\]\s+)?(.*)$"#)
 
-    /// 导出为 Markdown checklist，默认将最小层级归零。
     static func encode(items: [TodoItem], normalizeBaseIndent: Bool = true) -> String {
         guard !items.isEmpty else { return "" }
 
@@ -24,7 +23,6 @@ enum MarkdownTodoCodec {
         }.joined(separator: "\n")
     }
 
-    /// 从 Markdown checklist/list 导入 todo 项（缩进按 2 空格一级解析）。
     static func decode(_ markdown: String, baseIndentLevel: Int = 0, maxIndentLevel: Int = TodoItem.maxIndentLevel)
         -> [MarkdownTodoEntry]
     {

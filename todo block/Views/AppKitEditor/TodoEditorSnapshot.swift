@@ -11,7 +11,6 @@ struct TodoEditorSectionSnapshot: Equatable, Identifiable {
     private(set) var items: [TodoEditorItemSnapshot]
     private var unfiltered: [TodoEditorItemSnapshot]?
 
-    /// 标题、进度、改期权限和拖放的插入位置始终以完整分组为准。
     var allItems: [TodoEditorItemSnapshot] { unfiltered ?? items }
 
     func hidingCompleted() -> Self {

@@ -3,9 +3,9 @@ import SwiftData
 
 @Model final class DaySection {
     @Attribute(.unique) var id: UUID = UUID()
-    var date: Date = Date()  // 日期（只保留年月日）
-    var title: String = ""  // 用户可编辑的标题，默认为 "MM-dd"
-    var sortOrder: Double = 0  // 用于排序
+    var date: Date = Date()
+    var title: String = ""
+    var sortOrder: Double = 0
     var createdAt: Date = Date()
     var updatedAt: Date = Date()
     init(
@@ -18,7 +18,6 @@ import SwiftData
         self.sortOrder = sortOrder
         self.createdAt = createdAt
         self.updatedAt = updatedAt
-        // 默认标题为 MM-dd 格式
         if let customTitle = title {
             self.title = customTitle
         } else {
@@ -27,8 +26,6 @@ import SwiftData
             self.title = formatter.string(from: startOfDay)
         }
     }
-    /// 获取所属年份
     var year: Int { Calendar.current.component(.year, from: date) }
-    /// 获取所属月份数字
     var month: Int { Calendar.current.component(.month, from: date) }
 }

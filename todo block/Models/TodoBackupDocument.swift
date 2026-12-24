@@ -1,6 +1,5 @@
 import Foundation
 
-/// 与设备时区无关的日历日期。JSON 中固定编码为 yyyy-MM-dd。
 nonisolated struct TodoBackupCalendarDate: Codable, Equatable, Hashable, Sendable { let year, month, day: Int }
 
 nonisolated extension TodoBackupCalendarDate {
@@ -71,7 +70,6 @@ nonisolated struct TodoBackupDaySection: Codable, Equatable, Identifiable, Senda
     let createdAt, updatedAt: Date
 }
 
-/// Todo Block 的权威全量备份文档。
 nonisolated struct TodoBackupDocument: Codable, Equatable, Sendable {
     static let formatIdentifier = "todo-block-backup"
     static let currentVersion = 1

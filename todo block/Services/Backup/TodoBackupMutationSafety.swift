@@ -22,7 +22,6 @@ nonisolated enum TodoBackupImportError: LocalizedError {
     }
 }
 
-/// 两种写入共用日期转换、对象写入和保存边界。恢复点的晋升与消费分别由调用者决定。
 @MainActor struct TodoBackupMutationSafety {
     typealias Failure = TodoBackupImportError
     let store: TodoStore
@@ -61,7 +60,6 @@ nonisolated enum TodoBackupImportError: LocalizedError {
         return date
     }
 
-    // 合并按本地身份更新，恢复按备份身份补建。新对象在所有字段就绪后才加入索引。
     func apply(_ source: TodoBackupItem, to localID: UUID?, in context: ModelContext) throws {
         let day = try date(source.dayDate)
         let existing = localID.flatMap { store.todoItemsCache[$0] }.flatMap { store.isValid(model: $0) ? $0 : nil }

@@ -1,6 +1,5 @@
 import Foundation
 
-/// 备份格式共用的定宽数字格式化：POSIX 区域、无分组、前导零补齐。
 nonisolated func todoBackupPadded(_ value: Int, minimumDigits: Int) -> String {
     value.formatted(.number.precision(.integerLength(minimumDigits)).grouping(.never).locale(Locale(identifier: "en_US_POSIX")))
 }

@@ -37,7 +37,6 @@ enum TodoHierarchyBlockEngine {
         return (false, level)
     }
 
-    /// 只隐藏整棵都已完成的分支。有可见后代的祖先必须保留，即便存储的缩进有跳级。
     static func hiddenCompletedIndices(normalizedLevels: [Int], isCompleted: (Int) -> Bool) -> IndexSet {
         var hidden = IndexSet()
         var nextVisibleLevel = -1
@@ -50,15 +49,7 @@ enum TodoHierarchyBlockEngine {
     }
 
     static func itemIdsCoveredByBlocks(rootedAt rootIds: Set<UUID>, in items: [TodoItem]) -> [UUID] {
-        selectedBlocks(rootedAt: rootIds, in: items).flatMap(\.itemIds)
-    }
-
-    static func blockRootIds(selectedFrom selectedIds: Set<UUID>, in items: [TodoItem]) -> [UUID] {
-        selectedBlocks(rootedAt: selectedIds, in: items).compactMap { block in block.itemIds.first }
-    }
-
-    private static func selectedBlocks(rootedAt rootIds: Set<UUID>, in items: [TodoItem]) -> [TodoHierarchyBlock] {
-        selectedBlocks(rootedAt: rootIds, rows: items.map { ($0.id, $0.indentLevel) }).blocks
+        selectedBlocks(rootedAt: rootIds, rows: items.map { ($0.id, $0.indentLevel) }).blocks.flatMap(\.itemIds)
     }
 
     static func selectedBlocks(rootedAt rootIds: Set<UUID>, rows: [(id: UUID, indentLevel: Int)]) -> (
@@ -74,7 +65,6 @@ enum TodoHierarchyBlockEngine {
     }
 }
 
-/// 当相邻浮点数之间放不下新行时，在同一撤销单元中重排目标列表。
 struct TodoInsertionOrder {
     let inserted: [Double]
     let reindexed: [Double]?

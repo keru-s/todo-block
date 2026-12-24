@@ -150,7 +150,6 @@ enum TodoBackupValidationError: LocalizedError {
                 || local.containerKind != imported.containerKind || local.dayDate != imported.dayDate)
     }
 
-    /// 按 `updatedAt` 决定合并原因：导入较新采用导入，本地较新或时间戳相同都保留本地。
     private static func mergeReason(local: Date, imported: Date) -> TodoBackupMergeReason {
         if imported > local {
             return .importedNewer

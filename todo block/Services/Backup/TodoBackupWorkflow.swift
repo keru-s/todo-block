@@ -4,21 +4,14 @@ import SwiftData
 enum TodoBackupImportApplyResult: Equatable, Sendable { case noChanges, applied }
 
 @MainActor enum TodoBackupWorkflow {
-    /// 尽力完成上次中断的导入/消费，再判断恢复资格。这个入口可能整理文件，
-    /// 不代表一次精确恢复；真正导入和恢复仍由各自严格的执行入口报告失败。
     static func reconcileRecoveryPoint(in store: TodoStore, recoveryStore: TodoBackupRecoveryStore, calendar: Calendar = .current)
         -> Bool
     {
-        do {
-            let currentDocument = makeExportDocument(from: store, calendar: calendar)
-            if let modelContext = store.modelContext {
-                try recoveryStore.reconcileInterruptedConsumption(modelContext: modelContext)
-            }
-            try recoveryStore.reconcileInterruptedImport(currentDocument: currentDocument)
-        } catch {
-            // 整理失败不等于恢复点不可用；未晋升但仍可读取的 pending 必须保留。
-            // 消费及失败标记的保护规则仍由 recoveryStore 统一判断。
+        let document = makeExportDocument(from: store, calendar: calendar)
+        if let context = store.modelContext, (try? recoveryStore.reconcileInterruptedConsumption(modelContext: context)) == nil {
+            return recoveryStore.hasRecoveryPoint
         }
+        try? recoveryStore.reconcileInterruptedImport(currentDocument: document)
         return recoveryStore.hasRecoveryPoint
     }
 
@@ -29,7 +22,6 @@ enum TodoBackupImportApplyResult: Equatable, Sendable { case noChanges, applied 
     static func makeExportDocument(from store: TodoStore, exportedAt: Date = .now, calendar: Calendar = .current)
         -> TodoBackupDocument
     {
-        // 与普通用户动作一样，先结束当前连续输入段，确保导出的就是界面此刻的最新状态。
         store.flushPendingTextEdit()
 
         let localSnapshot = makeLocalSnapshot(from: store, calendar: calendar)
@@ -76,7 +68,6 @@ enum TodoBackupImportApplyResult: Equatable, Sendable { case noChanges, applied 
                 store.cleanupAllOrphanSections()
             }
             store.undoManager.clear()
-            // 写盘已成功。晋升失败时 loadRecoveryPoint 优先读取 pending。
             try? recoveryStore.promoteStaged()
             return .applied
         }
@@ -113,8 +104,7 @@ enum TodoBackupImportApplyResult: Equatable, Sendable { case noChanges, applied 
                 throw error
             }
             try write.commit(in: context, cleanup: recoveryStore.discardConsumptionStage) { try replace(with: checkpoint) }
-            do { try recoveryStore.consumeRecoveryPoint() } catch {
-                // 消费标记未落盘，先尝试恢复操作前的内容。若补偿也失败，以最后成功提交的恢复结果为准。
+            @MainActor func restoreOriginalAfterFailedConsumption() -> Bool {
                 do {
                     try write.commit(in: context) {
                         try replace(with: original)
@@ -122,11 +112,13 @@ enum TodoBackupImportApplyResult: Equatable, Sendable { case noChanges, applied 
                     }
                     recoveryStore.discardConsumptionStage()
                     store.initialize(with: context)
-                } catch {
-                    store.undoManager.clear()
-                    return
-                }
-                throw error
+                    return true
+                } catch { return false }
+            }
+            do { try recoveryStore.consumeRecoveryPoint() } catch {
+                if restoreOriginalAfterFailedConsumption() { throw error }
+                store.undoManager.clear()
+                return
             }
             try? recoveryStore.clearConsumptionState(in: context)
             try? context.save()

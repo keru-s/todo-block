@@ -63,8 +63,6 @@ struct TodoBackupRecoveryStore: Sendable {
         }
 
         if fileManager.fileExists(atPath: consumedMarkerURL.path(percentEncoded: false)) {
-            // 上一个恢复点已经被消费。先在 marker 保护下清理遗留文件，
-            // 只有新的 pending 写成功后才重新开放恢复能力。
             try removeIfPresent(activeURL, fileManager: fileManager)
             try removeIfPresent(pendingURL, fileManager: fileManager)
             let data = try TodoBackupCodec.encode(document)
@@ -78,7 +76,6 @@ struct TodoBackupRecoveryStore: Sendable {
             return
         }
 
-        // 如果上一次成功导入的 pending 文件未能晋升，先保护它，避免新导入覆盖。
         if fileManager.fileExists(atPath: pendingURL.path(percentEncoded: false)) { try promoteStaged() }
 
         let data = try TodoBackupCodec.encode(document)
@@ -195,8 +192,6 @@ struct TodoBackupRecoveryStore: Sendable {
 
         if fileManager.fileExists(atPath: consumptionPendingURL.path(percentEncoded: false)) == false { try stageConsumption() }
 
-        // consumption pending 在恢复修改数据前已经持久化。成功保存后只需同目录改名，
-        // 不再依赖一次新的文件写入；即使后续 checkpoint 清理失败，消费状态也已持久化。
         try fileManager.moveItem(at: consumptionPendingURL, to: consumedMarkerURL)
         try? fileManager.removeItem(at: pendingURL)
         try? fileManager.removeItem(at: activeURL)

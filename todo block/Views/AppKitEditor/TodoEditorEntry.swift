@@ -9,25 +9,18 @@ extension NSEvent {
     }
 }
 
-/// 编辑器表面的访问权限。
 enum TodoEditorAccess: Equatable {
     case editable, readOnly
 
     var isEditable: Bool { self == .editable }
 }
 
-/// 光标位置感知的 Enter 行为分档。
 enum EnterAction {
     case insertSiblingAbove, insertSiblingBelow
     case insertSiblingBelowAfterTextReplacement(beforeTitle: String, newCurrentTitle: String, beforeSelection: TodoTextSelection)
     case splitIntoChild(newCurrentTitle: String, childTitle: String)
 }
 
-/// 待办编辑器唯一的动作入口。
-///
-/// 这个入口同时表达编辑器权限、原生识别结果和连续编辑区过程。视图只把
-/// 识别到的事实交给入口；列表参与、用户状态和操作单元仍由列表动作模块
-/// 及其已有规则负责。所有闭包都是显式接线，编辑器不会依赖默认空动作。
 struct TodoEditorEntry {
     struct Actions {
         let claimCurrentList: () -> Bool
@@ -60,7 +53,6 @@ struct TodoEditorEntry {
         let canChangeSectionDate: (Date, Date) -> Bool
     }
 
-    // 每次刷新都要给现有行重新绑定入口。共享不可变的动作表，避免逐行复制闭包。
     private final class Binding {
         let actions: Actions
         init(_ actions: Actions) { self.actions = actions }
@@ -86,7 +78,6 @@ struct TodoEditorEntry {
     private var allowsAction: () -> Bool = { true }
     private var allowsInput: () -> Bool = { true }
 
-    /// 复制出来的旧入口也必须复核当前资格；输入收尾有独立的受控通道。
     func validating(actions: @escaping () -> Bool, input: @escaping () -> Bool) -> TodoEditorEntry {
         var copy = self
         copy.allowsAction = actions
@@ -140,7 +131,6 @@ struct TodoEditorEntry {
         explicitActions()?.deletePressed(itemId, textSelection) ?? false
     }
 
-    /// 供已经确认没有文字选区的外部动作使用。
     @discardableResult func deletePressed(_ itemId: UUID) -> Bool {
         deletePressed(itemId, textSelection: TodoTextSelection(location: 0, length: 0))
     }
@@ -151,7 +141,6 @@ struct TodoEditorEntry {
         available?.dropLayout(itemId, destination)
     }
 
-    /// 落点未被接受时只说明原因，保留当前输入、选择与操作历史。
     func reportDropRejection(_ reason: TodoListActionRejection) { available?.reportDropRejection(reason) }
 
     func toggleCompleted(_ itemId: UUID) { explicitActions()?.toggleCompleted(itemId) }

@@ -2,7 +2,6 @@ import Foundation
 import Observation
 import SwiftData
 
-/// 每个分组只追踪已访问的快照。模型变化时标记脏行，在下次查询时读取最终值。
 @MainActor final class ItemList {
     @Observable fileprivate final class Revision { var valid = true }
     private var revision = Revision()

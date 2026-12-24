@@ -25,7 +25,6 @@ import AppKit
         .withSymbolConfiguration(.init(textStyle: .title2))
     private var focusUpdateVersion = 0
     private var isHovering = false
-
     var onDragBegan: ((UUID, NSPoint) -> TodoEditorContinuousInteractionToken?)?
     var onDragChanged: ((UUID, NSPoint, TodoEditorContinuousInteractionToken) -> Void)?
     var onDragEnded: ((UUID, NSPoint, TodoEditorContinuousInteractionToken) -> Void)?
@@ -49,7 +48,6 @@ import AppKit
         translatesAutoresizingMaskIntoConstraints = false
         addTrackingArea(
             NSTrackingArea(rect: .zero, options: [.activeInKeyWindow, .mouseEnteredAndExited, .inVisibleRect], owner: self))
-        // UI 测试支持：用固定 identifier 定位每行的标题文本框。
         titleTextView.setAccessibilityIdentifier("todo-title")
 
         completionButton.isBordered = false
@@ -65,7 +63,6 @@ import AppKit
         titleTextView.layoutManager?.usesFontLeading = false
         titleTextView.defaultParagraphStyle = paragraph
         titleTextView.typingAttributes[.paragraphStyle] = paragraph
-        // 与文本框的最小高度一致，文字上移后留出字脚和组词下画线的位置。
         controlHeight = paragraph.minimumLineHeight + 2
         titleTextView.textColor = TodoDesignTokens.ink
         titleTextView.drawsBackground = false
@@ -252,9 +249,6 @@ import AppKit
 
         if previousSnapshot?.isSelected != snapshot.isSelected { needsDisplay = true }
 
-        // 形成多选即退出文字编辑状态：焦点行持有行级焦点，不再调度文字焦点，
-        // 复制/剪切/粘贴等命令随即作用于整条待办。
-        // 条目级操作的承接态（focusesText == false，如多选删除后）同样行持焦。
         if snapshot.isFocused, prefersRowFirstResponder || editorEntry.hasMultipleSelection || snapshot.focusesText == false {
             if window?.firstResponder !== self { window?.makeFirstResponder(self) }
         } else if snapshot.isFocused {
@@ -316,7 +310,6 @@ import AppKit
         editorEntry.captureDragSelectionBefore()
         editorEntry.selectItem(itemId, shiftPressed: event.modifierFlags.contains(.shift), cursorPosition: position)
         if editorEntry.hasMultipleSelection {
-            // Shift 点击形成多选：退出文字编辑，焦点移交行。
             prefersRowFirstResponder = true
             window?.makeFirstResponder(self)
         } else {
@@ -358,7 +351,6 @@ import AppKit
     override func keyDown(with event: NSEvent) {
         guard editorEntry.access.isEditable else { return super.keyDown(with: event) }
         if event.keyCode == 53, handleEscape() { return }
-        // 带组合键的删除仍交给文字系统。
         if event.keyCode == 51, event.modifierFlags.intersection([.command, .option, .control]).isEmpty,
             editorEntry.deletePressed(itemId)
         {

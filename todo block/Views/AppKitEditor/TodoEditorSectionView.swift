@@ -8,7 +8,6 @@ import SwiftUI
     private let header = TodoEditorSectionHeader()
     private var titleButton: NSButton { header.titleButton }
     private let emptyButton = NSButton(title: "添加待办", target: nil, action: nil)
-
     private var editorEntry: TodoEditorEntry
     private var snapshot: TodoEditorSectionSnapshot?
     private var lastAccess: TodoEditorAccess?
@@ -205,7 +204,6 @@ import SwiftUI
     }
 }
 
-/// 勾选可能只移动一行。按照快照重排已有控件，保留组词和第一响应者。
 @MainActor final class EditorRows: NSView {
     private(set) var ordered = [TodoEditorRowView]()
     private(set) var views = [UUID: TodoEditorRowView]()
@@ -238,7 +236,6 @@ import SwiftUI
     }
 }
 
-/// 分组按稳定身份复用。
 @MainActor final class EditorStack<View: NSView> {
     let stack = NSStackView()
     private(set) var views: [UUID: View] = [:]

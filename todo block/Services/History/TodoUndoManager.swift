@@ -2,13 +2,11 @@ import Foundation
 
 enum TodoOperationValueTarget { case before, after }
 
-/// 当前入口能直接展示的历史结果范围。主窗口可以承接任意结果，菜单栏只承接今天。
 enum TodoHistoryDisplayScope {
     case all
     case today(on: Date)
 }
 
-/// 历史已经完整应用后交给外层界面的事实描述。它不携带任何窗口、导航或滚动命令。
 struct TodoHistoryApplicationResult {
     let destination: TodoDropDestination
     let itemId: UUID?
@@ -16,16 +14,13 @@ struct TodoHistoryApplicationResult {
     let sourceSelectionState: TodoSelectionState?
 }
 
-/// 历史应用是否成功与界面是否有明确定位目标是两件事：没有定位目标时仍不能把成功操作报成失败。
 struct TodoHistoryExecutionResult { let presentationResult: TodoHistoryApplicationResult? }
 
-/// 一次完整操作希望用户在撤销或恢复后看到的主对象或列表。
 enum TodoOperationAttention {
     case item(UUID)
     case destination(TodoDropDestination)
 }
 
-/// 一个待办在一个操作单元两端的完整用户状态。`nil` 表示该待办在该端不存在。
 struct TodoItemTransition {
     let before, after: TodoItemSnapshot?
 
@@ -47,7 +42,6 @@ struct TodoItemTransition {
     func snapshot(for target: TodoOperationValueTarget) -> TodoItemSnapshot? { target == .before ? before : after }
 }
 
-/// 历史只记录可移植的选择值及其所属列表，不保留活的界面对象。
 struct TodoSelectionTransition {
     let historyContext: TodoSelectionHistoryContext
     let before, after: TodoSelectionState
@@ -66,7 +60,6 @@ extension TodoSelectionTransition {
     }
 }
 
-/// 唯一进入正式历史的记录。规则模块只应计算这个单元，应用和登记由 `TodoUndoManager` 负责。
 struct TodoOperationUnit {
     let actionName: String
     let itemTransitions: [TodoItemTransition]
@@ -193,14 +186,12 @@ struct TodoItemSnapshot {
         let affectedDates = unit.daySectionTransitions.isEmpty ? changedScheduledDates(in: unit) : []
         let previous = affectedDates.compactMap { date -> (Date, TodoDaySectionSnapshot?, Bool)? in
             let empty = !store.hasItems(on: date)
-            // 仅向非空分组添加时，分组不能消失，补建的旧分组也不应随新行撤销。
             if !empty && unit.itemTransitions.allSatisfy({ $0.before == nil }) { return nil }
             return (date, store.daySection(on: date).map(TodoDaySectionSnapshot.init), empty)
         }
         guard apply(unit, target: .after, store: store) else { return false }
         let sectionChanges = previous.compactMap { date, before, wasEmpty -> TodoDaySectionTransition? in
             let after = store.daySection(on: date).map(TodoDaySectionSnapshot.init)
-            // 旧库可能先有待办、后补分组。撤销插入时仍需保留其他待办的分组。
             guard (wasEmpty && after != nil) || (before != nil && after == nil) else { return nil }
             return TodoDaySectionTransition(date: date, before: before, after: after)
         }
@@ -223,7 +214,6 @@ struct TodoItemSnapshot {
         return true
     }
 
-    /// 仅用于连续文字输入这类已即时呈现的变化：当前状态必须已经等于 `after`。
     @discardableResult func recordApplied(_ unit: TodoOperationUnit, store: TodoStore) -> Bool {
         guard unit.isEmpty == false, unit.isValid else { return false }
         guard canApply(unit, target: .before, store: store) else { return false }
@@ -234,14 +224,12 @@ struct TodoItemSnapshot {
 
     @discardableResult func undo() -> Bool { undo(displayScope: .all, store: .shared) != nil }
 
-    /// 在同一次历史栈检查和应用中确认当前入口能展示下一步，不能展示时绝不越过它。
     @discardableResult func undo(displayScope: TodoHistoryDisplayScope, store: TodoStore) -> TodoHistoryExecutionResult? {
         traverse(.before, scope: displayScope, store: store)
     }
 
     @discardableResult func redo() -> Bool { redo(displayScope: .all, store: .shared) != nil }
 
-    /// 与撤销使用完全相同的展示范围规则，避免菜单栏恢复时跳过中间步骤。
     @discardableResult func redo(displayScope: TodoHistoryDisplayScope, store: TodoStore) -> TodoHistoryExecutionResult? {
         traverse(.after, scope: displayScope, store: store)
     }
@@ -298,7 +286,6 @@ struct TodoItemSnapshot {
                     let current = store.daySection(on: transition.date).map(TodoDaySectionSnapshot.init)
                     let expected = transition.snapshot(for: sourceTarget)
                     let items = store.items(for: transition.date)
-                    // 添加今日待办可在历史之外建立空白分组，它不会占用待恢复的日期。
                     if expected == nil, items.isEmpty { return true }
                     return current == expected && items.allSatisfy { itemIds.contains($0.id) }
                 })
@@ -332,7 +319,6 @@ struct TodoItemSnapshot {
             }
         }
 
-        // `canApply` 已完整验证全部前态；以下三个存储调用在此前提下不会留下半个操作。
         guard store.restoreItems(from: createSnapshots) else { return false }
         guard
             store.applyExistingItemSnapshots(

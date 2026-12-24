@@ -2,7 +2,6 @@ import AppKit
 import Combine
 import Observation
 
-/// 主窗口共用的本地日期。日期变化只刷新显示，不改变用户正在浏览的月份。
 @MainActor @Observable final class MainWindowDay {
     private(set) var date: Date
     private let now: () -> Date
@@ -29,7 +28,6 @@ import Observation
         return .month(year: calendar.component(.year, from: date), month: calendar.component(.month, from: date))
     }
 
-    /// 即使系统还没发通知，「今天」也必须按点击时的年月跳转。
     @discardableResult func refresh() -> SidebarDestination {
         let current = Calendar.current.startOfDay(for: now())
         if current != date { date = current }

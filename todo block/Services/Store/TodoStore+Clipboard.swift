@@ -2,38 +2,34 @@ import Foundation
 
 extension TodoStore {
     func canCopy(scope: TodoClipboardScope, selection: TodoClipboardSelectionSnapshot) -> Bool {
-        copyCandidates(scope: scope, selection: selection).isEmpty == false
+        clipboardGroups(scope).contains { rows in
+            rows.contains { $0.id == selection.focusedItemId || selection.selectedItemIds.contains($0.id) }
+        }
     }
 
-    func clipboardItemIds(scope: TodoClipboardScope, selection: TodoClipboardSelectionSnapshot) -> Set<UUID> {
-        Set(copyCandidates(scope: scope, selection: selection).map(\.id))
-    }
-
-    func exportMarkdown(scope: TodoClipboardScope, selection: TodoClipboardSelectionSnapshot) -> String? {
+    func exportMarkdown(scope: TodoClipboardScope, selection: TodoClipboardSelectionSnapshot) -> (
+        markdown: String, ids: Set<UUID>
+    )? {
         let items = copyCandidates(scope: scope, selection: selection)
-        guard items.isEmpty == false else { return nil }
-        return MarkdownTodoCodec.encode(items: items, normalizeBaseIndent: true)
+        guard !items.isEmpty else { return nil }
+        return (MarkdownTodoCodec.encode(items: items), Set(items.map(\.id)))
     }
 
     func importMarkdown(
         _ markdown: String, scope: TodoClipboardScope, selection: TodoClipboardSelectionSnapshot,
         selectionManager: SelectionManager? = nil
     ) -> TodoClipboardImportResult? {
-        let target = resolveImportTarget(scope: scope, selection: selection)
-        let parsedEntries = normalizeClipboardEntries(
-            MarkdownTodoCodec.decode(markdown, baseIndentLevel: target.baseIndentLevel, maxIndentLevel: TodoItem.maxIndentLevel),
-            baseIndentLevel: target.baseIndentLevel)
-        guard parsedEntries.isEmpty == false else { return nil }
-
-        let rows = self.snapshots(in: .init(kind: target.containerKind, date: target.dayDate))
-        let index = target.afterItem.flatMap { item in rows.firstIndex { $0.id == item.id } }
-        let order = TodoInsertionOrder(
-            count: parsedEntries.count, at: index.map { $0 + 1 } ?? (target.insertAtBeginning ? 0 : rows.count), in: rows,
-            by: \.sortOrder)
-        let snapshots = zip(parsedEntries, order.inserted).map { entry, sortOrder in
+        let (day, kind, anchor, base) = resolveImportTarget(scope: scope, selection: selection)
+        let entries = MarkdownTodoCodec.decode(markdown, baseIndentLevel: base)
+        guard !entries.isEmpty else { return nil }
+        let levels = TodoHierarchyBlockEngine.normalizedIndentLevels(entries.map(\.indentLevel), baseIndentLevel: base)
+        let rows = self.snapshots(in: .init(kind: kind, date: day))
+        let index = anchor.flatMap { id in rows.firstIndex { $0.id == id } }.map { $0 + 1 } ?? 0
+        let order = TodoInsertionOrder(count: entries.count, at: index, in: rows, by: \.sortOrder)
+        let snapshots = entries.enumerated().map { i, entry in
             TodoItemSnapshot(
-                title: entry.title, isCompleted: entry.isCompleted, indentLevel: entry.indentLevel, sortOrder: sortOrder,
-                containerKindRaw: target.containerKind.rawValue, dayDate: target.dayDate)
+                title: entry.title, isCompleted: entry.isCompleted, indentLevel: levels[i], sortOrder: order.inserted[i],
+                containerKindRaw: kind.rawValue, dayDate: day)
         }
         guard let last = snapshots.last,
             insertItems(
@@ -47,64 +43,39 @@ extension TodoStore {
 }
 
 private extension TodoStore {
-    func normalizeClipboardEntries(_ entries: [MarkdownTodoEntry], baseIndentLevel: Int) -> [MarkdownTodoEntry] {
-        let normalizedIndentLevels = TodoHierarchyBlockEngine.normalizedIndentLevels(
-            entries.map(\.indentLevel), baseIndentLevel: baseIndentLevel)
-        return entries.enumerated().map { index, entry in
-            return MarkdownTodoEntry(
-                title: entry.title, isCompleted: entry.isCompleted, indentLevel: normalizedIndentLevels[index])
-        }
-    }
-
-    struct ClipboardPasteTarget {
-        let dayDate: Date
-        let containerKind: TodoContainerKind
-        let afterItem: TodoItem?
-        let baseIndentLevel: Int
-        let insertAtBeginning: Bool
-    }
-
     func copyCandidates(scope: TodoClipboardScope, selection: TodoClipboardSelectionSnapshot) -> [TodoItem] {
-        let groups = clipboardGroups(scope, copying: true)
-        let scopeItems = groups.flatMap { $0 }
-        let scopeItemIds = Set(scopeItems.map(\.id))
+        let groups = clipboardGroups(scope)
+        let markdownOrder = scope == .longTerm ? Array(groups.reversed()) : groups
+        let scopeItemIds = Set(groups.joined().map(\.id))
         var rootIds = selection.selectedItemIds.intersection(scopeItemIds)
         if rootIds.isEmpty, let focusedItemId = selection.focusedItemId, scopeItemIds.contains(focusedItemId) {
             rootIds = [focusedItemId]
         }
         guard rootIds.isEmpty == false else { return [] }
 
-        return groups.flatMap { rows in
+        return markdownOrder.flatMap { rows in
             let covered = TodoHierarchyBlockEngine.itemIdsCoveredByBlocks(rootedAt: rootIds, in: rows)
             return rows.filter { covered.contains($0.id) }
         }
     }
 
-    func resolveImportTarget(scope: TodoClipboardScope, selection: TodoClipboardSelectionSnapshot) -> ClipboardPasteTarget {
+    func resolveImportTarget(scope: TodoClipboardScope, selection: TodoClipboardSelectionSnapshot) -> (
+        day: Date, kind: TodoContainerKind, after: UUID?, baseIndent: Int
+    ) {
         let candidates = copyCandidates(scope: scope, selection: selection)
-        let focused = selection.focusedItemId.flatMap { id in candidates.first { $0.id == id } }
-        if let anchor = focused ?? candidates.last {
-            return ClipboardPasteTarget(
-                dayDate: anchor.dayDate, containerKind: anchor.containerKind, afterItem: anchor,
-                baseIndentLevel: anchor.indentLevel, insertAtBeginning: false)
+        if let anchor = candidates.first(where: { $0.id == selection.focusedItemId }) ?? candidates.last {
+            return (anchor.dayDate, anchor.containerKind, anchor.id, anchor.indentLevel)
         }
         switch scope {
         case .scheduledMonth(let year, let month):
             let date = sections(year: year, month: month).first?.date ?? fallbackDateForEmptyMonth(year: year, month: month)
-            return ClipboardPasteTarget(
-                dayDate: date, containerKind: .scheduled, afterItem: nil, baseIndentLevel: 0, insertAtBeginning: true)
-        case .longTerm:
-            return ClipboardPasteTarget(
-                dayDate: Date(), containerKind: .longTermImportant, afterItem: longTermItems(isUrgent: false).last,
-                baseIndentLevel: 0, insertAtBeginning: false)
-        case .day(let date):
-            return ClipboardPasteTarget(
-                dayDate: date, containerKind: .scheduled, afterItem: items(for: date).last, baseIndentLevel: 0,
-                insertAtBeginning: false)
+            return (date, .scheduled, nil, 0)
+        case .longTerm: return (.now, .longTermImportant, longTermItems(isUrgent: false).last?.id, 0)
+        case .day(let date): return (date, .scheduled, items(for: date).last?.id, 0)
         }
     }
 
-    func clipboardGroups(_ scope: TodoClipboardScope, copying: Bool = false) -> [[TodoItem]] {
+    func clipboardGroups(_ scope: TodoClipboardScope) -> [[TodoItem]] {
         let calendar = Calendar.current
         switch scope {
         case .scheduledMonth(let year, let month):
@@ -115,9 +86,7 @@ private extension TodoStore {
             }
             return uniqueDates.sorted().map { items(for: $0) }
 
-        case .longTerm:
-            // Markdown 先列重要、再列紧急，和旧容器 rawValue 排序一致。全选遵循界面顺序。
-            return [longTermItems(isUrgent: !copying), longTermItems(isUrgent: copying)]
+        case .longTerm: return [longTermItems(isUrgent: true), longTermItems(isUrgent: false)]
 
         case .day(let date): return [items(for: date)]
         }

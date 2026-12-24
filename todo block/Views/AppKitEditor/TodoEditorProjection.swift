@@ -1,7 +1,6 @@
 import Foundation
 import Observation
 
-/// 选择变化只重建选中态。待办、日期、筛选范围变化时重新读取模型。
 @MainActor final class TodoEditorProjection {
     @Observable fileprivate final class Revision { var valid = true }
     private var cache: (scope: TodoClipboardScope, calendar: Calendar, revision: Revision, sections: [TodoEditorSectionSnapshot])?

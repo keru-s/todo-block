@@ -16,13 +16,11 @@ extension TodoStore {
         return saveCurrentChanges()
     }
 
-    /// 在应用终止前尝试立即写盘。失败时由调用方取消退出，绝不静默丢失用户状态。
     @discardableResult func prepareForTermination() -> Bool {
         flushPendingTextEdit()
         return flushPendingChangesSync()
     }
 
-    // 连续输入只推迟截止时间。新编辑可能比失败重试更早到期，此时需要提前唤醒。
     private func scheduleSaveAttempt(after delay: Duration) {
         let deadline = ContinuousClock.now + delay
         let earlier = deadline < saveDeadline

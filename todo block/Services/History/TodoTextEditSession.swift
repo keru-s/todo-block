@@ -3,19 +3,6 @@ import Observation
 
 enum TodoTextEditKind: Equatable { case insertion, deletion, replacement }
 
-struct TodoTextSelection: Equatable {
-    let location, length: Int
-
-    init(location: Int, length: Int) {
-        self.location = max(0, location)
-        self.length = max(0, length)
-    }
-
-    init(_ range: NSRange) { self.init(location: range.location, length: range.length) }
-
-    var range: NSRange { NSRange(location: location, length: length) }
-}
-
 enum TodoTextInputSession: Equatable { case dictation(UUID) }
 
 struct TodoTextEditEvent: Equatable {
@@ -39,7 +26,6 @@ struct TodoTextEditEvent: Equatable {
 
 @MainActor @Observable final class TodoTextEditSession {
     private struct PendingSegment {
-        let itemId: UUID
         let kind: TodoTextEditKind
         let inputSession: TodoTextInputSession?
         let before: TodoItemSnapshot
@@ -47,7 +33,9 @@ struct TodoTextEditEvent: Equatable {
         let selectionManager: SelectionManager
         let selectionBefore: TodoSelectionState
         var selectionAfter: TodoSelectionState
-        var afterTextSelection: TodoTextSelection
+        var afterTextSelection: TodoTextSelection {
+            .init(location: selectionAfter.cursorPosition, length: selectionAfter.textSelectionLength)
+        }
         var lastEditAt: ContinuousClock.Instant
     }
 
@@ -58,7 +46,7 @@ struct TodoTextEditEvent: Equatable {
     private(set) var hasPendingSegment = false
 
     func apply(_ event: TodoTextEditEvent, to item: TodoItem, selectionManager: SelectionManager, store: TodoStore) {
-        let selectionBeforeEdit = selectionState(selectionManager: selectionManager, textSelection: event.beforeSelection)
+        let selectionBeforeEdit = selectionManager.state
         let now = clock.now
         let continuesCurrentSegment =
             pending.map { segment in
@@ -66,7 +54,7 @@ struct TodoTextEditEvent: Equatable {
                 let continuesOrdinaryInput =
                     event.inputSession == nil && segment.inputSession == nil && segment.kind == event.kind
                     && now - segment.lastEditAt < .seconds(1)
-                return segment.itemId == item.id && segment.after.title == event.beforeText
+                return segment.before.id == item.id && segment.after.title == event.beforeText
                     && segment.afterTextSelection == event.beforeSelection
                     && (continuesNamedInputSession || continuesOrdinaryInput)
             } ?? false
@@ -78,17 +66,16 @@ struct TodoTextEditEvent: Equatable {
 
         if var segment = pending, continuesCurrentSegment {
             segment.after = segment.after.replacing(title: event.afterText)
-            segment.selectionAfter = selectionState(selectionManager: selectionManager, textSelection: event.afterSelection)
-            segment.afterTextSelection = event.afterSelection
+            segment.selectionAfter = selectionManager.state.editing(event.afterSelection)
             segment.lastEditAt = now
             pending = segment
         } else {
-            let beforeSnapshot = TodoItemSnapshot(from: item).replacing(title: event.beforeText)
+            let after = TodoItemSnapshot(from: item)
             pending = PendingSegment(
-                itemId: item.id, kind: event.kind, inputSession: event.inputSession, before: beforeSnapshot,
-                after: TodoItemSnapshot(from: item), selectionManager: selectionManager, selectionBefore: selectionBeforeEdit,
-                selectionAfter: selectionState(selectionManager: selectionManager, textSelection: event.afterSelection),
-                afterTextSelection: event.afterSelection, lastEditAt: now)
+                kind: event.kind, inputSession: event.inputSession, before: after.replacing(title: event.beforeText),
+                after: after, selectionManager: selectionManager,
+                selectionBefore: selectionBeforeEdit.editing(event.beforeSelection),
+                selectionAfter: selectionManager.state.editing(event.afterSelection), lastEditAt: now)
         }
         hasPendingSegment = true
         if event.inputSession == nil {
@@ -100,16 +87,13 @@ struct TodoTextEditEvent: Equatable {
     }
 
     func selectionDidChange(itemId: UUID, selection: TodoTextSelection, selectionManager: SelectionManager, store: TodoStore) {
-        if let pending, pending.itemId != itemId || pending.afterTextSelection != selection { flush(store: store) }
+        if let pending, pending.before.id != itemId || pending.afterTextSelection != selection { flush(store: store) }
         selectionManager.updateTextSelection(selection)
     }
 
     @discardableResult func flush(store: TodoStore) -> Bool {
-        flushTask?.cancel()
-        flushTask = nil
         guard let segment = pending else { return false }
-        pending = nil
-        hasPendingSegment = false
+        reset()
         segment.selectionManager.activateHistoryContext()
         return store.undoManager.recordApplied(
             TodoOperationUnit(
@@ -118,7 +102,7 @@ struct TodoTextEditEvent: Equatable {
                     TodoSelectionTransition(
                         historyContext: segment.selectionManager.historyContext, before: segment.selectionBefore,
                         after: segment.selectionAfter)
-                ], attention: .item(segment.itemId)), store: store)
+                ], attention: .item(segment.before.id)), store: store)
     }
 
     func reset() {
@@ -135,12 +119,5 @@ struct TodoTextEditEvent: Equatable {
             guard Task.isCancelled == false, let self, let store else { return }
             self.flush(store: store)
         }
-    }
-
-    private func selectionState(selectionManager: SelectionManager, textSelection: TodoTextSelection) -> TodoSelectionState {
-        TodoSelectionState(
-            focusedItemId: selectionManager.focusedItemId, selectedItemIds: selectionManager.selectedItemIds,
-            lastSelectedId: selectionManager.lastSelectedId, cursorPosition: textSelection.location,
-            textSelectionLength: textSelection.length)
     }
 }

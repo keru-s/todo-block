@@ -14,14 +14,11 @@ private final class WeakSelectionManager {
     init(_ value: SelectionManager) { self.value = value }
 }
 
-/// 集中管理多选、焦点移动、删除等逻辑
 @MainActor @Observable final class SelectionManager {
     private static var historyManagers: [TodoSelectionHistoryContext: WeakSelectionManager] = [:]
     private static var deferredHistoryStates: [TodoSelectionHistoryContext: TodoSelectionState] = [:]
 
     let historyContext: TodoSelectionHistoryContext
-
-    /// 当前列表的导航范围。菜单栏始终显示全部，主窗口按偏好更新，不随撤销回滚。
     var hidesCompletedItems = false
 
     func visibleItems(in items: [TodoItem]) -> [TodoItem] {
@@ -65,7 +62,6 @@ private final class WeakSelectionManager {
 
     static func clearDeferredHistoryStates() { deferredHistoryStates.removeAll() }
 
-    /// 历史与规则结果交付完整状态；不归一化合法的多选/文字焦点组合。
     func restore(_ state: TodoSelectionState) {
         self.state = state
         preferredHorizontalOffset = nil
@@ -156,7 +152,6 @@ private final class WeakSelectionManager {
         self.preferredHorizontalOffset = preferredHorizontalOffset
     }
 
-    /// 从外部（如撤销/重做）恢复焦点
     func restoreFocus(to itemId: UUID?) { restore(.init(focusing: itemId, cursorPosition: cursorPosition)) }
 
     @discardableResult func deleteSelectedItems(store: TodoStore) -> Bool { deleteItems(selectedItemIds, store: store) }
@@ -171,7 +166,6 @@ private final class WeakSelectionManager {
         let rows = store.items(in: store.destination(for: anchor))
         let previous = Set(rows.prefix { $0.id != anchor.id }.map(\.id))
         return store.deleteItemsAsBatch(roots) { removed in
-            // 最后一个未完成子项消失后，已完成的父项也可能被隐藏。
             let visible = visibleItems(in: rows.filter { !removed.contains($0.id) })
             let next = visible.last { previous.contains($0.id) } ?? visible.first
             return .init(

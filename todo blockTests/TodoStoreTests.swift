@@ -40,6 +40,52 @@ final class TodoStoreTests: XCTestCase {
         // Since we re-initialize with a fresh context, it should reload from empty
     }
     
+    func testWindowSeedingRequiresBothTheUITestFlagAndAnInMemoryStore() throws {
+        let store = TodoStore.shared
+        let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer {
+            store.reset()
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let disk = try TestStore.reopen(in: directory)
+        let memory = try TestStore.memory()
+        for (container, args) in [(disk, ["-UITestInMemoryStore", "-UITestSeedContent"]),
+                                  (memory, ["-UITestSeedContent"])] {
+            store.loadMainWindow(in: container.mainContext, arguments: args)
+            XCTAssertTrue(store.validTodoItems.isEmpty)
+            XCTAssertTrue(store.validDaySections.isEmpty)
+            XCTAssertFalse(container.mainContext.hasChanges)
+        }
+    }
+
+    func testReopeningAnEmptiedTestWindowDoesNotReseedItsContent() throws {
+        let store = TodoStore.shared
+        let container = try TestStore.memory()
+        let args = ["-UITestInMemoryStore", "-UITestSeedCopyMarkdown"]
+        store.loadMainWindow(in: container.mainContext, arguments: args)
+        let seeded = store.todayItems()
+        XCTAssertEqual(seeded.map(\.title), ["Alpha", "Beta", "Gamma"])
+        XCTAssertTrue(store.deleteItemsAsBatch(seeded))
+        XCTAssertTrue(store.flushPendingChangesSync())
+        store.loadMainWindow(in: container.mainContext, arguments: args)
+        XCTAssertTrue(store.validTodoItems.isEmpty)
+        XCTAssertTrue(store.validDaySections.isEmpty)
+    }
+
+    func testLongTermCopyAndSelectAllUseTheirOwnOrderAndTheSameIDs() throws {
+        let store = TodoStore.shared
+        let urgent = store.createItem(title: "急", dayDate: .now, containerKind: .longTermUrgent)
+        let important = store.createItem(title: "重", dayDate: .now, containerKind: .longTermImportant)
+        let child = store.createItem(title: "子", dayDate: .now, indentLevel: 1, containerKind: .longTermImportant)
+        let selected = TodoClipboardSelectionSnapshot(focusedItemId: urgent.id, selectedItemIds: [urgent.id, important.id])
+        let exported = try XCTUnwrap(store.exportMarkdown(scope: .longTerm, selection: selected))
+        let displayIDs = store.commandItems(in: .longTerm).map(\.id)
+        XCTAssertEqual(displayIDs, [urgent.id, important.id, child.id])
+        XCTAssertEqual(exported.ids, Set(displayIDs))
+        XCTAssertEqual(MarkdownTodoCodec.decode(exported.markdown).map(\.title), ["重", "子", "急"])
+    }
+
     func testOrderedRowsMatchLiveModelsAfterInterleavedEdits() throws {
         let store = TodoStore.shared
         let days = [Date(), Date().addingTimeInterval(172800)]
@@ -435,7 +481,7 @@ final class TodoStoreTests: XCTestCase {
         )
 
         XCTAssertTrue(store.canCopy(scope: scope, selection: snapshot))
-        let markdown = store.exportMarkdown(scope: scope, selection: snapshot)
+        let markdown = store.exportMarkdown(scope: scope, selection: snapshot)?.markdown
         XCTAssertEqual(markdown, "- [ ] in-scope")
     }
 
@@ -456,7 +502,7 @@ final class TodoStoreTests: XCTestCase {
             indentLevel: 2
         )
 
-        let markdown = store.exportMarkdown(
+        let payload = store.exportMarkdown(
             scope: .scheduledMonth(year: 2026, month: 2),
             selection: TodoClipboardSelectionSnapshot(
                 focusedItemId: parent.id,
@@ -465,7 +511,7 @@ final class TodoStoreTests: XCTestCase {
         )
 
         XCTAssertEqual(
-            markdown,
+            payload?.markdown,
             """
             - [ ] parent
               - [ ] child

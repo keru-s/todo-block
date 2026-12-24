@@ -191,7 +191,6 @@ private struct BackupComparison: View {
 }
 
 extension TodoBackupFieldDifference {
-    /// 时间与摘要都使用本地时区。只转换指定字段，标题即使形似时间或容器名也保持原文。
     func displayValue(_ raw: String) -> String {
         guard !raw.isEmpty else { return "（空）" }
         switch fieldName {

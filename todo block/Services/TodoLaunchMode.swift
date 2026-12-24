@@ -1,4 +1,3 @@
-/// 测试模式同时隔离 SwiftData 和导入恢复点。
 enum TodoLaunchMode: Equatable {
     case daily, backgroundTests
     case isolated(seedRecovery: Bool)

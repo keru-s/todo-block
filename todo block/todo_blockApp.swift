@@ -27,9 +27,7 @@ import SwiftUI
     var body: some Scene {
         Window("待办", id: "mainWindow") {
             ContentView().onAppear {
-                // 初始化 TodoStore 单例
-                TodoStore.shared.initialize(with: sharedModelContainer.mainContext)
-                TodoStore.shared.seedUITestContentIfNeeded()
+                TodoStore.shared.loadMainWindow(in: sharedModelContainer.mainContext)
                 BackupRecoveryUITestHook.applyIfNeeded()
                 backupRecoveryCoordinator.refreshAvailability(store: TodoStore.shared)
             }.background { MenuBarStatusItemBootstrapView(modelContainer: sharedModelContainer) }
@@ -46,7 +44,6 @@ import SwiftUI
             .commands {
                 TodoDisplayCommands()
 
-                // 完全替换默认的撤销/重做菜单
                 CommandGroup(replacing: .undoRedo) {
                     Button("撤销") { ActiveListCommandCoordinator.shared.perform(.undo) }.keyboardShortcut("z", modifiers: .command)
                         .disabled(!ActiveListCommandCoordinator.shared.availability(of: .undo).allowsAttempt)
@@ -106,7 +103,6 @@ import SwiftUI
     }
 }
 
-/// 只重置隔离目录，按需写入测试恢复点。
 @MainActor private enum BackupRecoveryUITestHook {
     static func applyIfNeeded() {
         guard case let .isolated(seedRecovery) = TodoLaunchMode.current,
@@ -123,7 +119,6 @@ import SwiftUI
 }
 
 @MainActor final class TodoBlockApplicationDelegate: NSObject, NSApplicationDelegate {
-    /// 单元测试可替换提示展示；生产环境使用下方原生警告框。
     var unsavedChangesAlertPresenter: (() -> Void)?
 
     /// UI 测试模式（-UITestInMemoryStore）下的启动加固。
@@ -140,7 +135,6 @@ import SwiftUI
         activateForUITest(attempt: 0)
     }
 
-    /// 每 0.5 秒重试一次激活（上限 20 次），直到有可见窗口。
     @MainActor private func activateForUITest(attempt: Int) {
         NSApp.activate(ignoringOtherApps: true)
         guard NSApp.windows.contains(where: { $0.isVisible }) == false, attempt < 20 else { return }

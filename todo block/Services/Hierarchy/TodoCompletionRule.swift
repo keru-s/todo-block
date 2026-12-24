@@ -6,10 +6,7 @@ enum TodoCompletionRule {
         let wasComplete, isComplete: Bool
     }
 
-    /// 输入为同一列表按当前顺序排列的快照。输出包含勾选及其引发的全部换位。
     static func transitions(in items: [TodoItemSnapshot], for itemIds: Set<UUID>, isCompleted: Bool) -> [TodoItemTransition] {
-        // 单个平级待办完成时，若没有已完成的前项，只需把它移到未完成区的末尾。
-        // 同键、插值精度不足和乱序的旧数据走完整的稳定分组。
         if itemIds.count == 1, let id = itemIds.first, let i = items.firstIndex(where: { $0.id == id }),
             items.allSatisfy({ $0.indentLevel == 0 })
         {
@@ -54,7 +51,6 @@ enum TodoCompletionRule {
 
         let order: [Int]
         if items.allSatisfy({ $0.indentLevel == 0 }) {
-            // 扁平列表用一次稳定划分，无需为每行创建子树。
             var finished = false
             for i in items.indices where itemIds.contains(items[i].id) {
                 finished = finished || (!completion[i] && isCompleted)
@@ -68,7 +64,6 @@ enum TodoCompletionRule {
         var reorderedIndentLevels = order.map { items[$0].indentLevel }
         if order != originalOrder {
             sortOrders = reorderedKeys(order, original: sortOrders)
-            // 只修正换位后会改变父子关系的旧数据缩进。
             let expectedLevels = order.map { indentLevels[$0] }
             let actualLevels = TodoHierarchyBlockEngine.normalizedIndentLevels(reorderedIndentLevels, baseIndentLevel: 0)
             for position in order.indices where expectedLevels[position] != actualLevels[position] {
@@ -92,7 +87,6 @@ enum TodoCompletionRule {
         }
     }
 
-    // 保留递增的原键。只给跨过其他行的分支分配新键，避免写入未移动的待办。
     private static func reorderedKeys(_ order: [Int], original: [Double]) -> [Double] {
         guard zip(original, original.dropFirst()).allSatisfy(<) else { return order.indices.map { Double($0 + 1) * 1000 } }
         var keys = order.map { original[$0] }

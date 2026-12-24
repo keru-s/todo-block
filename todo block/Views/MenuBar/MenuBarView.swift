@@ -59,7 +59,6 @@ struct MenuBarView: View {
 
             Divider()
 
-            // 底部操作栏
             HStack {
                 Button(action: addTodayItem) {
                     HStack(spacing: 4) {

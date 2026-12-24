@@ -1,9 +1,7 @@
 import Foundation
 
-/// 一次拖动在指定列表中的落点。只保存索引和层级，预览与实际提交使用同一套规则。
 struct TodoGroupDropLayout {
     struct Position {
-        /// 从目标列表移除全部移动项后的索引。
         let index: Int
         let indentLevels: [Int]
         let followingIndent: Int?
@@ -46,8 +44,6 @@ struct TodoGroupDropLayout {
         sourceIndices = blocks.flatMap(\.range)
         sourceLevels = levels
         draggedLevel = levels[draggedIndex]
-        // 各组连续落下时，后一个独立组不能比前一组更深。并排的组一起给后代留空间，
-        // 原本更浅的组则从自己的层级开始计算，不能反过来把前一组也拉到顶层。
         var limits = Array(repeating: TodoItem.maxIndentLevel, count: blocks.count)
         var shallowest = 0
         var shallowestRootIndexThroughHandle = 0
@@ -94,36 +90,31 @@ struct TodoGroupDropLayout {
         return position
     }
 
+    private func overlapsMovingGroup(at index: Int) -> Bool {
+        guard remainingIndices.count != destinationCount else { return false }
+        return blocks.contains { block in
+            let inside = block.range.dropFirst().contains(index)
+            let immediatelyAfterSingleGroup = !usesSelection && index == block.range.upperBound
+            return inside || immediatelyAfterSingleGroup
+        }
+    }
+
     func decision(before insertionIndex: Int, indentLevel: Int) -> Decision {
         let index = min(max(0, insertionIndex), destinationCount)
-        // 单组原地松手和多组之间的边界沿用不同的可放置条件。
-        if remainingIndices.count != destinationCount,
-            blocks.contains(where: { block in
-                index > block.range.lowerBound
-                    && (usesSelection ? index < block.range.upperBound : index <= block.range.upperBound)
-            })
-        {
-            return .unavailable
-        }
-
-        // 先移除所有移动组，再用可见前一行的显示缩进限制手柄，按实际层级限制组根。
+        if overlapsMovingGroup(at: index) { return .unavailable }
         let boundary = remainingIndices.firstIndex { $0 >= index } ?? remainingIndices.count
         let previous = (0..<boundary).last { !target[$0].isHidden }
         let handleLimit = previous.map { target[$0].displayedIndent + 1 } ?? 0
         let maximum = previous.map { target[$0].effectiveIndent + 1 } ?? 0
         let requested = min(max(0, indentLevel), handleLimit, TodoItem.maxIndentLevel)
-        // 手柄所在组已到边界时，继续右拖不能再把其他组拉进新的父项下。
-        // 按整组根的可用空间限制共同位移，保留从组内子项手柄拖动时的相对偏移。
         let maximumDelta = min(maximum, rootLimitThroughHandle) - shallowestRootThroughHandle
         let delta = min(requested - draggedLevel, maximumDelta)
         let levels = movedLevels(delta: delta, maximumRoot: maximum)
         guard let first = levels.first, let shallowest = levels.min() else { return .unavailable }
 
-        // 同级的隐藏项保留在前面。仅在更浅的隐藏分支前插入，避免它成为新父项。
         var end = boundary
         if let previous, first > 0 { end = ((previous + 1)..<boundary).first { target[$0].effectiveIndent < first } ?? boundary }
         let next = target.indices.contains(end) ? target[end].effectiveIndent : nil
-        // 浅层插入会接管未选中的子项。只有被隐藏分支挡住时才需要说明原因。
         if let next, next > shallowest { return end < boundary ? .blockedByHiddenChild : .unavailable }
         return .place(Position(index: end, indentLevels: levels, followingIndent: next))
     }

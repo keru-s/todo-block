@@ -57,7 +57,6 @@ struct SidebarView: View {
                 if let switcher {
                     let top = geometry[switcher].maxY
                     ZStack(alignment: .top) {
-                        // 预先布局落点，拖动开始和松手可能发生在同一帧。
                         SidebarMonthGrid(
                             index: index, selectedDestination: selectedDestination, pickerYear: $pickerYear,
                             dragSession: dragSession, select: select
@@ -83,7 +82,6 @@ struct SidebarView: View {
     }
 }
 
-/// 保持原有月份集合。没有分组的格子只标出位置，不接收点击或拖放。
 struct SidebarMonths {
     let years: [Int]
     let destinations: [SidebarDestination]

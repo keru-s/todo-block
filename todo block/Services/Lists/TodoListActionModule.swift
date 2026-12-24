@@ -29,7 +29,6 @@ enum TodoTodayAdditionMode: String { case carryOver, blank }
 
     let selectionManager: SelectionManager
     let feedbackPresenter = TodoListFeedbackPresenter()
-
     private let store: TodoStore
     private let sectionById: (UUID) -> DaySection?
     private let activeTextViewProvider: @MainActor () -> TodoEditorTextView?
@@ -49,14 +48,8 @@ enum TodoTodayAdditionMode: String { case carryOver, blank }
         notifyExternalAction()
     }
 
-    /// 未绑定列表参与的编辑器入口，供动作模块行为测试使用。
-    /// 可见列表应通过 `makeEditorEntry(claimCurrentList:)` 建立自己的稳定入口。
     var editorEntry: TodoEditorEntry { makeEditorEntry() }
 
-    /// 建立一份已经连接到本动作模块的编辑器入口。
-    ///
-    /// 列表参与由调用方提供；直接动作在执行前确认参与，选区、焦点和输入
-    /// 结束等被动事实则不会接管当前列表。
     func makeEditorEntry(claimCurrentList: @escaping () -> Bool = { true }) -> TodoEditorEntry {
         func claimItem(_ id: UUID) -> TodoItem? { claimCurrentList() ? store.todoItemsCache[id] : nil }
         return TodoEditorEntry(
@@ -205,11 +198,9 @@ enum TodoTodayAdditionMode: String { case carryOver, blank }
             guard let commandScope else { return .unavailable(nil) }
             return store.canCopy(scope: commandScope, selection: clipboardSelection) ? .available : .unavailable(nil)
         case .paste:
-            if activeTextView != nil { return Self.pasteboard.string(forType: .string) == nil ? .unavailable(nil) : .available }
-            guard commandScope != nil, let content = Self.pasteboard.string(forType: .string),
-                MarkdownTodoCodec.decode(content, baseIndentLevel: 0, maxIndentLevel: TodoItem.maxIndentLevel).isEmpty == false
-            else { return .unavailable(nil) }
-            return .available
+            guard let text = Self.pasteboard.string(forType: .string) else { return .unavailable(nil) }
+            if activeTextView != nil { return .available }
+            return commandScope != nil && !MarkdownTodoCodec.decode(text).isEmpty ? .available : .unavailable(nil)
         case .selectAll:
             if let activeTextView { return activeTextView.string.isEmpty ? .unavailable(nil) : .available }
             guard let commandScope else { return .unavailable(nil) }
@@ -258,13 +249,7 @@ enum TodoTodayAdditionMode: String { case carryOver, blank }
             }
             return performKeyboardMove(itemId: focusedItemId, direction: direction)
         }
-        if command == .moveUp || command == .moveDown {
-            // 菜单移动即使落在边界，也要先提交当前输入；边界判断不能
-            // 把已经输入的文字留在编辑器的临时状态里。
-            prepareForExternalAction()
-        } else {
-            notifyExternalAction()
-        }
+        if command == .moveUp || command == .moveDown { prepareForExternalAction() } else { notifyExternalAction() }
         switch commandAvailability(command) {
         case .available: break
         case .unavailable(nil): return .noChange
@@ -283,13 +268,13 @@ enum TodoTodayAdditionMode: String { case carryOver, blank }
                 }
                 return .performed
             }
-            guard let scope = commandScope, let markdown = store.exportMarkdown(scope: scope, selection: clipboardSelection)
-            else { return .noChange }
+            guard let scope = commandScope, let payload = store.exportMarkdown(scope: scope, selection: clipboardSelection) else {
+                return .noChange
+            }
             Self.pasteboard.clearContents()
-            guard Self.pasteboard.setString(markdown, forType: .string) else { return .noChange }
+            guard Self.pasteboard.setString(payload.markdown, forType: .string) else { return .noChange }
             guard command == .cut else { return .performed }
-            let ids = store.clipboardItemIds(scope: scope, selection: clipboardSelection)
-            return selectionManager.deleteItems(ids, store: store) ? .performed : .noChange
+            return selectionManager.deleteItems(payload.ids, store: store) ? .performed : .noChange
         case .paste:
             prepareForExternalAction()
             if let activeTextView {
@@ -370,21 +355,15 @@ enum TodoTodayAdditionMode: String { case carryOver, blank }
             return result
         }
         prepareForExternalAction()
-        if selectionManager.selectedItemIds.contains(item.id) {
-            store.setCompletion(
-                of: selectionManager.selectedItemIds, in: store.destination(for: item), isCompleted: item.isCompleted == false)
-        } else {
-            store.toggleComplete(item)
-        }
+        let selected = selectionManager.selectedItemIds
+        store.setCompletion(
+            of: selected.contains(itemId) ? selected : [itemId], in: store.destination(for: item), isCompleted: !item.isCompleted)
         return .performed
     }
 
     @discardableResult func addToday(mode: TodoTodayAdditionMode) -> TodoListActionResult {
         prepareForExternalAction()
-        let today = Calendar.current.startOfDay(for: .now)
-        let todaySection = store.validDaySections.first { Calendar.current.isDate($0.date, inSameDayAs: today) }
-
-        if let todaySection {
+        if let todaySection = store.daySection(on: .now) {
             _ = store.createItem(dayDate: todaySection.date, selectionManager: selectionManager)
             return .performed
         }
@@ -422,7 +401,6 @@ enum TodoTodayAdditionMode: String { case carryOver, blank }
         selectionManager.deleteSelectedItems(store: store)
     }
 
-    // 只复用同一列表上一次范围查询。成员、顺序、筛选和时区变化时重新读取。
     private var lastRange: (version: Int, calendar: Calendar, hidesCompleted: Bool, ids: [UUID])?
 
     private func selectionIDs(for item: TodoItem, id: UUID) -> [UUID] {

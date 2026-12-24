@@ -1,10 +1,6 @@
 import Foundation
 import Observation
 
-/// 管理单个列表参与当前列表的生命周期。
-///
-/// 列表只声明自己是否处于活动状态；注册、接管和编辑器直接操作的先后顺序
-/// 都收敛在这里。待办动作规则仍由 `TodoListActionModule` 负责。
 @MainActor @Observable final class TodoListParticipationModule {
     private let actionModule: TodoListActionModule
     private let commandCoordinator: ActiveListCommandCoordinator
@@ -20,12 +16,9 @@ import Observation
     private var hasAppeared = false
     private var editorGeneration = 0
     private var isFinishingInput = false
-
     private(set) var displayedDate: Date
     private(set) var requiresReopening = false
-
     private(set) var isActive = false
-    /// 当前列表专用的编辑器入口。所有编辑器动作都从这里进入，并在动作前接管列表。
     private(set) var editorEntry = TodoEditorEntry.readOnly
 
     var selectionManager: SelectionManager { actionModule.selectionManager }
@@ -53,7 +46,6 @@ import Observation
         }
     }
 
-    /// 声明列表首次出现。不同列表可以选择是否在首次可见时自动成为当前列表。
     func appear(isActive: Bool) {
         guard hasAppeared == false else {
             update(isActive: isActive)
@@ -63,7 +55,6 @@ import Observation
         update(isActive: isActive, claimsCurrentListWhenActivating: claimsCurrentListWhenFirstActivated)
     }
 
-    /// 声明列表是否正在接收用户操作。重新可用的活动列表立即成为当前列表。
     func update(isActive: Bool) { update(isActive: isActive, claimsCurrentListWhenActivating: true) }
 
     private func update(isActive: Bool, claimsCurrentListWhenActivating: Bool) {
@@ -83,7 +74,6 @@ import Observation
         }
     }
 
-    /// 注册为可接管的列表，但不改变当前列表。用于菜单栏等长期存在的入口。
     @discardableResult func register() -> TodoListCommandRegistration {
         if let commandRegistration { return commandRegistration }
         let registration = commandCoordinator.register(actionModule)
@@ -91,7 +81,6 @@ import Observation
         return registration
     }
 
-    /// 在菜单栏实际打开时临时接管；重复通知不会覆盖原来的临时接管。
     func beginTemporaryParticipation() {
         defer { receiveHistoryReveal() }
         guard temporaryCommandClaim == nil else { return }
@@ -112,13 +101,11 @@ import Observation
         isActive = true
     }
 
-    /// 声明菜单栏面板是否实际可见。注册、临时接管和释放顺序由模块自行收敛。
     func updateTemporaryParticipation(isVisible: Bool) {
         register()
         if isVisible { beginTemporaryParticipation() } else { endTemporaryParticipation() }
     }
 
-    /// 在菜单栏关闭时结束临时接管，并恢复此前仍有效的列表。
     func endTemporaryParticipation() {
         defer { receiveHistoryReveal() }
         actionModule.feedbackPresenter.clear()
@@ -130,7 +117,6 @@ import Observation
         self.temporaryCommandClaim = nil
     }
 
-    /// 命令范围与历史定位从同一份范围推导；先清理旧选择，再处理新范围的定位。
     func updateScope(_ scope: TodoClipboardScope) {
         actionModule.updateCommandScope(scope)
         receiveHistoryReveal()
@@ -150,7 +136,6 @@ import Observation
         }
     }
 
-    /// 供列表按钮等直接用户操作使用。接管失败时动作不会执行。
     func performDirectAction(_ action: (TodoListActionModule) -> Void) {
         guard claimCurrentList() else { return }
         action(actionModule)
@@ -195,7 +180,6 @@ import Observation
         return request
     }
 
-    /// 通知用于及时更新画面；动作前同样复核，避免睡眠、改时间或迟到通知漏过。
     @discardableResult func validateDisplayedDate() -> Bool {
         guard requiresReopening == false else { return false }
         guard isActive, actionModule.commandScope?.isDaily == true else { return true }

@@ -20,8 +20,6 @@ import Foundation
 
     var isDragging: Bool { draggedItemId != nil }
 
-    /// 外部按钮、菜单或快捷键即将执行动作时，通知当前编辑器先收尾连续过程。
-    /// 这个回调不改变拖动数据本身，具体的结束/取消规则仍由编辑器控制器负责。
     func notifyExternalAction() { for observer in observers.values { observer.onExternalAction() } }
 
     @discardableResult func addObserver(

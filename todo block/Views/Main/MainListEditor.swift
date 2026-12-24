@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// 日程和长期共用主窗口的显示偏好。菜单栏保留独立的今日列表。
 struct MainListEditor<Trailing: View>: View {
     let sections: [TodoEditorSectionSnapshot]
     let emptyTitle: String
@@ -30,7 +29,6 @@ struct MainListEditor<Trailing: View>: View {
 
     private func toggleCompleted() {
         participation.performDirectAction { actions in
-            // 只在当前编辑行将被移除时收尾输入。其余行切换显示时保留组词和光标。
             if showsCompleted,
                 sections.contains(where: { section in
                     section.items.contains(where: { $0.isFocused && $0.isCompleted })
@@ -45,7 +43,6 @@ struct MainListEditor<Trailing: View>: View {
 }
 
 extension SelectionManager {
-    /// 不干预其他月份暂存的选区。只移除当前列表中确实被隐藏的行。
     func excludingHiddenRows(in sections: [TodoEditorSectionSnapshot]) -> TodoSelectionState? {
         guard !selectedItemIds.isEmpty || focusedItemId != nil || lastSelectedId != nil else { return nil }
         let hidden = sections.hiddenItemIDs

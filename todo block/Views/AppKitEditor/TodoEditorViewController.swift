@@ -8,7 +8,6 @@ import AppKit
     private var stackView: NSStackView { groups.stack }
     private let emptyLabel = NSTextField(labelWithString: "")
     private let dropIndicatorView = TodoEditorDropIndicatorView()
-
     private var renderedSections: [TodoEditorSectionSnapshot] = []
     private var renderedDay: Date?
     private var renderedEmptyTitle: String = ""
@@ -85,7 +84,6 @@ import AppKit
         if contentChanged {
             rebuildContent(sections: sections, emptyTitle: emptyTitle, referenceDay: day)
         } else if day != renderedDay {
-            // 跨日不会改变待办快照。只刷新日期标题，保留行内组词、选区和拖动现场。
             for section in sectionViewsById.values { section.refreshDateHeading(referenceDay: day) }
         }
         renderedDay = day
@@ -212,8 +210,6 @@ import AppKit
         let rejection = handleDragChanged(itemId: itemId, windowLocation: windowLocation, token: token)
         guard continuousInteraction.accepts(token: token) else { return }
 
-        // 侧栏目标优先于编辑区落点；编辑区外松开时回退到过程里保存的
-        // 最后有效落点。提交前先使 token 失效，避免同步刷新产生迟到回调。
         let sidebarDestination = dragSession.hoveredSidebarDestination
         let resolvedDrop = activeDrop ?? continuousInteraction.activeState?.lastValidDrop
         let targetSection = resolvedDrop.flatMap { drop in
@@ -271,7 +267,6 @@ import AppKit
         finishInteraction(token)
     }
 
-    // 入口在开始时固定。滚动和松手不能把一次手势交给刷新后的新列表。
     private func startAutoscroll(_ token: Token, entry: TodoEditorEntry) {
         dragEntry = entry
         autoscrollTask = Task { @MainActor [weak self] in
@@ -379,7 +374,6 @@ import AppKit
             return nil
         }
 
-        // 同一目标列表内移动鼠标时复用纯值布局，松手时操作模块基于最新数据重新核对。
         if dropLayout?.destination != section.destination, let itemId = continuousInteraction.activeState?.itemId {
             dropLayout = dragEntry?.dropLayout(itemId, destination: section.destination).map { (section.destination, $0) }
         }
@@ -391,7 +385,6 @@ import AppKit
             let decision = layout.decision(
                 before: section.sourceIndex(forVisibleIndex: resolved.index), indentLevel: resolved.requestedIndentLevel)
             guard case .place(let position) = decision, let root = position.indentLevels.first else {
-                // 离开编辑区可以回退；明确经过不可放置的行则撤回旧落点。
                 activeDrop = nil
                 if continuousInteraction.activeState?.targetSidebarDestination == nil {
                     continuousInteraction.invalidateTarget(token: token)
@@ -511,7 +504,6 @@ import AppKit
 
 enum TodoEditorDropResolver {
     static func resolvedDrop(destination: TodoDropDestination, index: Int, x: CGFloat, baseX: CGFloat) -> TodoEditorDropRequest {
-        // 这里只换算手柄横坐标。能放到哪一层取决于全部选中组和移除它们后的目标列表。
         TodoEditorDropRequest(
             destination: destination, index: index, requestedIndentLevel: Int(max(0, x - baseX) / TodoDesignTokens.indentWidth))
     }

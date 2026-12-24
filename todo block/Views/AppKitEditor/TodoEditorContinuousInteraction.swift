@@ -3,8 +3,6 @@ import Foundation
 
 enum TodoEditorContinuousInteractionKind: Equatable { case crossItemSelection, itemDrag }
 
-/// 指针在可见列表中请求的落点。实际插入位置和层级由整组拖放规则计算。
-/// 拖出列表时保留最后一个可用请求，松手时用最新的列表重新核对。
 struct TodoEditorDropRequest: Equatable {
     let destination: TodoDropDestination
     let index, requestedIndentLevel: Int
@@ -62,11 +60,6 @@ struct TodoEditorContinuousInteractionToken: Hashable {
         begin(kind: .itemDrag, itemId: itemId, location: location)
     }
 
-    /// 更新交互并可选地记录一个新的有效位置。
-    ///
-    /// `targetItemId == nil` 表示这次鼠标事件没有命中有效目标。交互本身
-    /// 仍保持活动，但最后有效位置和目标不会被无效事件覆盖，这样自动滚动
-    /// 和鼠标松开时仍能使用最后一份可靠信息。
     @discardableResult func update(
         token: TodoEditorContinuousInteractionToken, itemId: UUID? = nil, location: CGPoint? = nil, targetItemId: UUID? = nil,
         validDrop: TodoEditorDropRequest? = nil, sidebarDestination: SidebarDestination? = nil
@@ -93,7 +86,6 @@ struct TodoEditorContinuousInteractionToken: Hashable {
         return true
     }
 
-    /// 目标已经离开界面或被删除；保留过程身份供调用方完成统一取消。
     @discardableResult func invalidateTarget(token: TodoEditorContinuousInteractionToken, itemId: UUID? = nil) -> Bool {
         guard accepts(token: token, itemId: itemId) else { return false }
         activeState?.targetItemId = nil
@@ -111,14 +103,12 @@ struct TodoEditorContinuousInteractionToken: Hashable {
         return true
     }
 
-    /// 正常结束一次交互，并让 token 立即失效。
     @discardableResult func end(token: TodoEditorContinuousInteractionToken) -> Bool {
         guard accepts(token: token) else { return false }
         activeState = nil
         return true
     }
 
-    /// 取消一次交互，并让 token 立即失效。
     @discardableResult func cancel(token: TodoEditorContinuousInteractionToken) -> Bool { end(token: token) }
 }
 

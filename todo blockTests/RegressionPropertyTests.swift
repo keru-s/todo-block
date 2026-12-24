@@ -774,7 +774,9 @@ final class RegressionPropertyTests: XCTestCase {
                             focusedItemId: focus, selectedItemIds: Set(selected.map { ids[$0] })
                         )
                         let markdown = selected.map { "- [ ] \($0)" }.joined(separator: "\n")
-                        XCTAssertEqual(store.exportMarkdown(scope: scope, selection: selection), markdown)
+                        let payload = try XCTUnwrap(store.exportMarkdown(scope: scope, selection: selection))
+                        XCTAssertEqual(payload.markdown, markdown)
+                        XCTAssertEqual(payload.ids, selection.selectedItemIds)
                         let inserted = try XCTUnwrap(store.importMarkdown("- [ ] x", scope: scope, selection: selection), "kind=\(kind), mask=\(mask)")
                         var expected = ids
                         expected.insert(inserted.focusedItemId, at: anchor + 1)

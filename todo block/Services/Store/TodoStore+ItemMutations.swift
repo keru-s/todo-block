@@ -3,7 +3,6 @@ import OSLog
 import SwiftData
 
 extension TodoStore {
-    /// 创建新的待办事项
     func createItem(
         title: String = "", isCompleted: Bool = false, dayDate: Date, afterItem: TodoItem? = nil, indentLevel: Int = 0,
         containerKind: TodoContainerKind = .scheduled, insertAtBeginning: Bool = false, selectionManager: SelectionManager? = nil
@@ -61,12 +60,12 @@ extension TodoStore {
         } else {
             guard let anchorIndex else { return nil }
             let parent = rows[anchorIndex]
-            // 回车紧邻父项插入时，跟随第一个子项。空行继续同级。
-            let hasChildren =
-                index < rows.count && rows[index].indentLevel > 0 && (replacingTitle != nil || !parent.title.isEmpty)
+            let continuesEmptyLine = replacingTitle == nil && parent.title.isEmpty
+            let shouldInsertAsChild =
+                !continuesEmptyLine && index < rows.count && rows[index].indentLevel > 0
                 && TodoHierarchyBlockEngine.normalizedIndentLevels(rows.map(\.indentLevel), baseIndentLevel: 0)[anchorIndex]
                     < rows[index].indentLevel
-            depth = min(parent.indentLevel + (hasChildren ? 1 : 0), TodoItem.maxIndentLevel)
+            depth = min(parent.indentLevel + (shouldInsertAsChild ? 1 : 0), TodoItem.maxIndentLevel)
         }
         let order = TodoInsertionOrder(count: 1, at: index, in: rows, by: \.sortOrder)
         let snapshot = TodoItemSnapshot(
@@ -88,12 +87,7 @@ extension TodoStore {
         var selections: [TodoSelectionTransition] = []
         if let manager {
             manager.activateHistoryContext()
-            var previous = manager.state
-            if let selection {
-                previous.cursorPosition = selection.location
-                previous.textSelectionLength = selection.length
-                previous.focusesText = true
-            }
+            let previous = selection.map(manager.state.editing) ?? manager.state
             var next = TodoSelectionState(focusing: last.id)
             if items.count > 1 { next.selectedItemIds = Set(items.map(\.id)) }
             selections.append(.init(historyContext: manager.historyContext, before: previous, after: next))
@@ -104,11 +98,7 @@ extension TodoStore {
                 selectionTransitions: selections, attention: attention), store: self)
     }
 
-    /// 删除待办事项
-    func deleteItem(_ item: TodoItem) {
-        guard todoItemsCache[item.id] === item else { return }
-        deleteItemsAsBatch([item])
-    }
+    func deleteItem(_ item: TodoItem) { deleteItemsAsBatch([item]) }
 
     func deleteItemsForOperationApplication(_ items: [TodoItem]) {
         var dates = Set<Date>()
@@ -120,14 +110,11 @@ extension TodoStore {
         for date in dates { cleanupSectionIfEmpty(scheduledDate: date) }
     }
 
-    /// 批量删除若干 item，注册单步撤销（"批量删除"）。
-    /// 与逐条 `deleteItem` 相比，撤销原子性更高：一次 Cmd+Z 即可恢复全部。
-    /// SelectionManager.deleteSelectedItems 是主要调用方。
     @discardableResult func deleteItemsAsBatch(
         _ items: [TodoItem], selection: (Set<UUID>) -> TodoSelectionTransition? = { _ in nil }
     ) -> Bool {
         guard !items.isEmpty, items.allSatisfy({ todoItemsCache[$0.id] === $0 }) else { return false }
-        let groups = Dictionary(grouping: items) { destination(for: $0).normalized }
+        let groups = Dictionary(grouping: items, by: destination(for:))
         var removed = Set<UUID>()
         for (destination, roots) in groups {
             removed.formUnion(
@@ -142,7 +129,6 @@ extension TodoStore {
         return undoManager.perform(operation, store: self)
     }
 
-    /// 一次恢复整组待办。写盘失败不会阻止已经完成的撤销；后续重试只保存最终状态。
     @discardableResult func restoreItems(from snapshots: [TodoItemSnapshot]) -> Bool {
         guard snapshots.isEmpty == false else { return true }
         // 只有同一身份的待删除记录会和 SwiftData 唯一键冲突。新行沿用合并保存。
@@ -198,8 +184,6 @@ extension TodoStore {
                 return section
             })
 
-        // 先确认可以拿到重建所需的已确认对象，再回到已确认状态。这样读取失败时，
-        // 用户眼前的内存修改完全不受影响；rollback 后也不再有任何可能失败的读取步骤。
         modelContext.rollback()
 
         var rebuiltItems: [UUID: TodoItem] = [:]
@@ -244,7 +228,6 @@ extension TodoStore {
         return true
     }
 
-    /// 把一组已有待办一次改到记录好的状态，并把日期维护并入同一步。
     @discardableResult func applyExistingItemSnapshots(
         _ updates: [(before: TodoItemSnapshot, after: TodoItemSnapshot)], explicitlyManagedDates: Set<Date>
     ) -> Bool {
@@ -252,7 +235,6 @@ extension TodoStore {
         let items = updates.compactMap { todoItemsCache[$0.before.id] }
         guard items.count == updates.count else { return false }
 
-        // canApply 已核对前态。原列表内的普通编辑无需重新索引或清理日期。
         var sourceScheduledDates = Set<Date>(), targetDates = Set<Date>()
         for (item, change) in zip(items, updates) {
             let (before, after) = change
@@ -278,7 +260,6 @@ extension TodoStore {
         return true
     }
 
-    /// 标记完成（包括子任务）
     func toggleComplete(_ item: TodoItem) {
         setCompletion(of: [item.id], in: destination(for: item), isCompleted: !item.isCompleted)
     }
