@@ -25,6 +25,7 @@ enum TodoListCommandAvailability: Equatable {
 enum TodoTodayAdditionMode: String { case carryOver, blank }
 
 @MainActor final class TodoListActionModule {
+    private static let rowsType = NSPasteboard.PasteboardType("com.insight.to-do-block.rows")
     static let pasteboard: NSPasteboard = TodoLaunchMode.current == .backgroundTests ? .withUniqueName() : .general
 
     let selectionManager: SelectionManager
@@ -271,8 +272,12 @@ enum TodoTodayAdditionMode: String { case carryOver, blank }
             guard let scope = commandScope, let payload = store.exportMarkdown(scope: scope, selection: clipboardSelection) else {
                 return .noChange
             }
+            let item = NSPasteboardItem()
+            guard let data = try? JSONEncoder().encode(payload.entries), item.setData(data, forType: Self.rowsType),
+                item.setString(payload.markdown, forType: .string)
+            else { return .noChange }
             Self.pasteboard.clearContents()
-            guard Self.pasteboard.setString(payload.markdown, forType: .string) else { return .noChange }
+            guard Self.pasteboard.writeObjects([item]) else { return .noChange }
             guard command == .cut else { return .performed }
             return selectionManager.deleteItems(payload.ids, store: store) ? .performed : .noChange
         case .paste:
@@ -286,7 +291,8 @@ enum TodoTodayAdditionMode: String { case carryOver, blank }
             }
             guard let commandScope, let content = Self.pasteboard.string(forType: .string),
                 store.importMarkdown(
-                    content, scope: commandScope, selection: clipboardSelection, selectionManager: selectionManager) != nil
+                    content, scope: commandScope, selection: clipboardSelection, selectionManager: selectionManager,
+                    original: Self.pasteboard.data(forType: Self.rowsType)) != nil
             else { return .noChange }
             return .performed
         case .selectAll:
@@ -306,7 +312,7 @@ enum TodoTodayAdditionMode: String { case carryOver, blank }
         case .moveUp, .moveDown:
             return parentChildGroupMoveModule.execute(.moveSelectedGroups(direction: command == .moveUp ? .up : .down))
         case .undo, .redo:
-            prepareForExternalAction()
+            activeTextView?.commitPendingTextInput()
             let result =
                 command == .undo ? store.undo(displayScope: historyDisplayScope) : store.redo(displayScope: historyDisplayScope)
             guard let result else { return commandScope?.isDaily == true ? .rejected(.openMainWindowForHistory) : .noChange }
@@ -356,8 +362,7 @@ enum TodoTodayAdditionMode: String { case carryOver, blank }
         }
         prepareForExternalAction()
         let selected = selectionManager.selectedItemIds
-        store.setCompletion(
-            of: selected.contains(itemId) ? selected : [itemId], in: store.destination(for: item), isCompleted: !item.isCompleted)
+        store.setCompletion(of: selected.contains(itemId) ? selected : [itemId], isCompleted: !item.isCompleted)
         return .performed
     }
 

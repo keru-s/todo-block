@@ -15,6 +15,41 @@ final class TodoListClipboardCommandTests: XCTestCase {
         selectionManager = SelectionManager()
     }
 
+    func testCutPastePreservesEmbeddedListsBlankLinesAndWhitespace() {
+        let store = TodoStore.shared
+        let title = "  title\ncontinuation\n\n- [x] embedded\n  "
+        let item = store.createItem(title: title, dayDate: .now)
+        selectionManager.selectAll(orderedItemIds: [item.id])
+        let module = TodoListActionModule(store: store, selectionManager: selectionManager, commandScope: .today)
+        XCTAssertEqual(module.perform(.cut), .performed)
+        XCTAssertEqual(TodoListActionModule.pasteboard.string(forType: .string), "- [ ] " + title)
+        XCTAssertEqual(module.perform(.paste), .performed)
+        XCTAssertEqual(store.todayItems().map(\.title), [title])
+        XCTAssertTrue(store.undo())
+        XCTAssertTrue(store.todayItems().isEmpty)
+        TodoListActionModule.pasteboard.clearContents()
+        TodoListActionModule.pasteboard.setString("- [x] external", forType: .string)
+        XCTAssertEqual(module.perform(.paste), .performed)
+        XCTAssertEqual(store.todayItems().map(\.title), ["external"])
+        XCTAssertTrue(store.todayItems().first?.isCompleted == true)
+    }
+
+    func testToggleLongTermSelectionSpansBothGroupsInOneUndo() {
+        let store = TodoStore.shared
+        let urgent = store.createItem(title: "A", dayDate: .now, containerKind: .longTermUrgent)
+        let important = store.createItem(title: "B", dayDate: .now, containerKind: .longTermImportant)
+        let module = TodoListActionModule(store: store, selectionManager: selectionManager, commandScope: .longTerm)
+        store.undoManager.clear()
+        XCTAssertEqual(module.perform(.selectAll), .performed)
+        XCTAssertEqual(module.perform(.toggleCompletion), .performed)
+        XCTAssertTrue(urgent.isCompleted && important.isCompleted)
+        XCTAssertTrue(store.undo())
+        XCTAssertFalse(urgent.isCompleted || important.isCompleted)
+        XCTAssertFalse(store.canUndo)
+        XCTAssertTrue(store.redo())
+        XCTAssertTrue(urgent.isCompleted && important.isCompleted)
+    }
+
     func testCutDeletesSelectionAsOneStepAndUndoDoesNotRewritePasteboard() {
         let store = TodoStore.shared
         let day = Date()

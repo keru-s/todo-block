@@ -1,6 +1,6 @@
 import Foundation
 
-struct MarkdownTodoEntry: Equatable {
+struct MarkdownTodoEntry: Equatable, Codable {
     let title: String
     let isCompleted: Bool
     let indentLevel: Int
@@ -10,24 +10,33 @@ enum MarkdownTodoCodec {
     private static let indentUnit = 2
     private static let listLineRegex = try! NSRegularExpression(pattern: #"^([ \t]*)(?:[-*+]|\d+\.)\s+(?:\[( |x|X)\]\s+)?(.*)$"#)
 
-    static func encode(items: [TodoItemSnapshot]) -> String {
-        guard !items.isEmpty else { return "" }
+    static func entries(for items: [TodoItemSnapshot]) -> [MarkdownTodoEntry] {
+        let base = items.lazy.map(\.indentLevel).min() ?? 0
+        return items.map {
+            MarkdownTodoEntry(title: $0.title, isCompleted: $0.isCompleted, indentLevel: $0.indentLevel - base)
+        }
+    }
 
-        let baseIndent = items.lazy.map(\.indentLevel).min() ?? 0
-
-        return items.map { item in
-            let relativeIndent = max(0, item.indentLevel - baseIndent)
-            let indent = String(repeating: " ", count: relativeIndent * indentUnit)
+    static func encode(_ entries: [MarkdownTodoEntry]) -> String {
+        entries.map { item in
+            let indent = String(repeating: " ", count: item.indentLevel * indentUnit)
             let checkbox = item.isCompleted ? "[x]" : "[ ]"
             return "\(indent)- \(checkbox) \(item.title)"
         }.joined(separator: "\n")
     }
 
-    static func decode(_ markdown: String, baseIndentLevel: Int = 0, maxIndentLevel: Int = TodoItem.maxIndentLevel)
-        -> [MarkdownTodoEntry]
-    {
-        markdown.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).compactMap { parse(line: String($0)) }.map {
-            parsed in
+    static func decode(
+        _ markdown: String, baseIndentLevel: Int = 0, maxIndentLevel: Int = TodoItem.maxIndentLevel, original: Data? = nil
+    ) -> [MarkdownTodoEntry] {
+        let entries: [MarkdownTodoEntry]
+        if let original, let rows = try? JSONDecoder().decode([MarkdownTodoEntry].self, from: original),
+            rows.allSatisfy({ (0...TodoItem.maxIndentLevel).contains($0.indentLevel) }), encode(rows) == markdown
+        {
+            entries = rows
+        } else {
+            entries = markdown.split(whereSeparator: \.isNewline).compactMap { parse(line: String($0)) }
+        }
+        return entries.map { parsed in
             let finalIndent = clamp(parsed.indentLevel + baseIndentLevel, max: maxIndentLevel)
             return MarkdownTodoEntry(title: parsed.title, isCompleted: parsed.isCompleted, indentLevel: finalIndent)
         }

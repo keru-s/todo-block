@@ -10,19 +10,20 @@ extension TodoStore {
     }
 
     func exportMarkdown(scope: TodoClipboardScope, selection: TodoClipboardSelectionSnapshot) -> (
-        markdown: String, ids: Set<UUID>
+        markdown: String, ids: Set<UUID>, entries: [MarkdownTodoEntry]
     )? {
         let items = copyCandidates(scope: scope, selection: selection)
         guard !items.isEmpty else { return nil }
-        return (MarkdownTodoCodec.encode(items: items), Set(items.map(\.id)))
+        let entries = MarkdownTodoCodec.entries(for: items)
+        return (MarkdownTodoCodec.encode(entries), Set(items.map(\.id)), entries)
     }
 
     func importMarkdown(
         _ markdown: String, scope: TodoClipboardScope, selection: TodoClipboardSelectionSnapshot,
-        selectionManager: SelectionManager? = nil
+        selectionManager: SelectionManager? = nil, original: Data? = nil
     ) -> TodoClipboardImportResult? {
         let (day, kind, anchor, base) = resolveImportTarget(scope: scope, selection: selection)
-        let entries = MarkdownTodoCodec.decode(markdown, baseIndentLevel: base)
+        let entries = MarkdownTodoCodec.decode(markdown, baseIndentLevel: base, original: original)
         guard !entries.isEmpty else { return nil }
         let levels = TodoHierarchyBlockEngine.normalizedIndentLevels(entries.map(\.indentLevel), baseIndentLevel: base)
         let rows = self.snapshots(in: .init(kind: kind, date: day))

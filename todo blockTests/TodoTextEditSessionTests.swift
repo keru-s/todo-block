@@ -36,6 +36,37 @@ final class TodoTextEditSessionTests: XCTestCase {
         }
     }
 
+    func testUndoKeepsOriginalTimestampAcrossTimeZonesAndStopsAtTextEdit() {
+        let item = makeFocusedItem(title: "a", cursor: 1)
+        let original = item.dayDate.addingTimeInterval(3600)
+        item.dayDate = original
+        let unrelated = store.createItem(title: "other", dayDate: .now)
+        actions.titleChanged(item.id, event("a", "ab", 1, 2, .insertion))
+        actions.titleChanged(item.id, event("ab", "abc", 2, 3, .insertion))
+        XCTAssertTrue(store.undo())
+        XCTAssertEqual(item.title, "a")
+        XCTAssertEqual(item.dayDate, original)
+        XCTAssertNotNil(store.todoItemsCache[unrelated.id])
+        XCTAssertTrue(store.redo())
+        XCTAssertEqual(item.title, "abc")
+        XCTAssertEqual(item.dayDate, original)
+        store.deleteItem(item)
+        XCTAssertTrue(store.undo())
+        XCTAssertEqual(store.todoItemsCache[item.id]?.dayDate, original)
+        XCTAssertTrue(store.undo())
+        XCTAssertEqual(store.todoItemsCache[item.id]?.title, "a")
+    }
+
+    func testFailedEditRegistrationDoesNotUndoAnotherItem() {
+        let item = makeFocusedItem(title: "a", cursor: 1)
+        let other = store.createItem(title: "unrelated", dayDate: .now)
+        actions.titleChanged(item.id, event("a", "ab", 1, 2, .insertion))
+        item.title = "changed externally"
+        XCTAssertFalse(store.undo())
+        XCTAssertNotNil(store.todoItemsCache[other.id])
+        XCTAssertEqual(item.title, "changed externally")
+    }
+
     func testContinuousInsertionsSaveImmediatelyAndUndoAsOneStep() {
         let item = makeFocusedItem(title: "a", cursor: 1)
 

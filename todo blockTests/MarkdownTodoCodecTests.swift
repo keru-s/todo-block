@@ -14,13 +14,24 @@ final class MarkdownTodoCodecTests: XCTestCase {
         let parent = TodoItem(title: "Parent", isCompleted: false, indentLevel: 2)
         let child = TodoItem(title: "Child", isCompleted: true, indentLevel: 3)
 
-        let output = MarkdownTodoCodec.encode(items: [parent, child].map(TodoItemSnapshot.init(from:)))
+        let rows = MarkdownTodoCodec.entries(for: [parent, child].map(TodoItemSnapshot.init(from:)))
+        let output = MarkdownTodoCodec.encode(rows)
         let expected = """
         - [ ] Parent
           - [x] Child
         """
 
         XCTAssertEqual(output, expected)
+    }
+
+    func testMalformedOrStalePrivateClipboardFallsBackToVisibleMarkdown() throws {
+        let plain = "- [x] external"
+        let expected = MarkdownTodoCodec.decode(plain)
+        for level in [Int.min, -1, 0, TodoItem.maxIndentLevel + 1, Int.max] {
+            let row = MarkdownTodoEntry(title: "stale", isCompleted: false, indentLevel: level)
+            XCTAssertEqual(MarkdownTodoCodec.decode(plain, original: try JSONEncoder().encode([row])), expected)
+        }
+        XCTAssertEqual(MarkdownTodoCodec.decode(plain, original: Data([0xff])), expected)
     }
 
     func testDecodeSupportsIndentLevelFour() {

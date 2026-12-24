@@ -1585,3 +1585,66 @@ extension TodoStoreTests {
         }
     }
 }
+
+extension TodoStoreTests {
+    func testRepeatedFailedDeleteUndoPreservesOneSectionPerDayOnDisk() throws {
+        let store = TodoStore.shared
+        let today = date(year: 2026, month: 9, day: 20)
+        let previous = date(year: 2026, month: 9, day: 19)
+        for flushAfterUndo in [false, true] {
+            for deleteBoth in [false, true] {
+                store.reset()
+                let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                defer {
+                    store.reset()
+                    descriptor = nil
+                    try? FileManager.default.removeItem(at: directory)
+                }
+                descriptor = try TestStore.reopen(in: directory)
+                descriptor.mainContext.autosaveEnabled = false
+                store.initialize(with: descriptor.mainContext)
+                let a = store.createItem(title: "A", dayDate: today)
+                let b = store.createItem(title: "B", dayDate: previous)
+                XCTAssertTrue(store.flushPendingChangesSync())
+                let original = try XCTUnwrap(store.daySection(on: previous)).persistentModelID
+                store.saveAction = { _ in throw SimulatedSaveFailure.unavailable }
+                store.deleteItem(a)
+                store.deleteItem(b)
+                XCTAssertTrue(store.undo())
+                XCTAssertTrue(store.undo())
+                store.saveAction = nil
+                if flushAfterUndo {
+                    XCTAssertTrue(store.flushPendingChangesSync())
+                    XCTAssertEqual(store.daySection(on: previous)?.persistentModelID, original)
+                }
+                if deleteBoth {
+                    XCTAssertTrue(store.deleteItemsAsBatch(store.validTodoItems))
+                } else {
+                    store.deleteItem(try XCTUnwrap(store.items(for: previous).first))
+                }
+                _ = store.createItem(title: "C", dayDate: previous)
+                XCTAssertTrue(store.flushPendingChangesSync())
+                let reopened = try TestStore.reopen(in: directory)
+                let groups = try reopened.mainContext.fetch(FetchDescriptor<DaySection>())
+                XCTAssertEqual(Set(groups.map(\.id)), Set(store.validDaySections.map(\.id)))
+                XCTAssertEqual(groups.count, deleteBoth ? 1 : 2)
+                store.reset()
+                store.initialize(with: reopened.mainContext)
+                let before = TodoBackupWorkflow.makeExportDocument(from: store)
+                try TodoBackupImportPlanner.validate(before)
+                let recovery = TodoBackupRecoveryStore(directoryURL: directory.appending(path: "recovery"))
+                let extra = TodoItem(title: "imported", containerKindRaw: TodoContainerKind.longTermUrgent.rawValue)
+                let doc = TodoBackupDocument(
+                    exportedAt: .now, items: [TodoBackupWorkflow.snapshot(item: extra)], daySections: [])
+                let plan = try TodoBackupWorkflow.previewImport(data: TodoBackupCodec.encode(doc), into: store)
+                XCTAssertEqual(try TodoBackupWorkflow.applyImport(plan: plan, into: store, recoveryStore: recovery), .applied)
+                try TodoBackupWorkflow.restoreLatestImportCheckpoint(into: store, recoveryStore: recovery)
+                let restored = try TestStore.reopen(in: directory)
+                store.initialize(with: restored.mainContext)
+                XCTAssertEqual(TodoBackupWorkflow.makeExportDocument(from: store, exportedAt: before.exportedAt), before)
+                XCTAssertEqual(store.items(for: previous).map(\.title), ["C"])
+            }
+        }
+    }
+}

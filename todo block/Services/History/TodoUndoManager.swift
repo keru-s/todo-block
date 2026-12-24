@@ -101,12 +101,13 @@ struct TodoOperationUnit {
 
 struct TodoItemSnapshot {
     let id: UUID
+    let createdAt: Date
     let title: String
     let isCompleted: Bool
     let indentLevel: Int
     let sortOrder: Double
     let containerKindRaw: String
-    let dayDate, createdAt, updatedAt: Date
+    let dayDate, updatedAt: Date
 
     init(from item: TodoItem) {
         id = item.id
@@ -151,10 +152,25 @@ struct TodoItemSnapshot {
         containerKindRaw: String? = nil, dayDate: Date? = nil
     ) -> TodoItemSnapshot {
         TodoItemSnapshot(
-            id: id, title: title ?? self.title, isCompleted: isCompleted ?? self.isCompleted,
+            copying: self, title: title ?? self.title, isCompleted: isCompleted ?? self.isCompleted,
             indentLevel: indentLevel ?? self.indentLevel, sortOrder: sortOrder ?? self.sortOrder,
-            containerKindRaw: containerKindRaw ?? self.containerKindRaw, dayDate: dayDate ?? self.dayDate, createdAt: createdAt,
-            updatedAt: .now)
+            containerKindRaw: containerKindRaw ?? self.containerKindRaw,
+            dayDate: dayDate.map { Calendar.current.startOfDay(for: $0) } ?? self.dayDate)
+    }
+
+    private init(
+        copying original: Self, title: String, isCompleted: Bool, indentLevel: Int, sortOrder: Double,
+        containerKindRaw: String, dayDate: Date
+    ) {
+        id = original.id
+        createdAt = original.createdAt
+        updatedAt = .now
+        self.title = title
+        self.isCompleted = isCompleted
+        self.indentLevel = indentLevel
+        self.sortOrder = sortOrder
+        self.containerKindRaw = containerKindRaw
+        self.dayDate = dayDate
     }
 }
 
@@ -319,7 +335,10 @@ struct TodoItemSnapshot {
             }
         }
 
-        guard store.restoreItems(from: createSnapshots) else { return false }
+        guard
+            store.restoreItems(
+                from: createSnapshots, restoring: unit.daySectionTransitions.compactMap { $0.snapshot(for: target) })
+        else { return false }
         guard
             store.applyExistingItemSnapshots(
                 updates, explicitlyManagedDates: Set(unit.daySectionTransitions.map { Calendar.current.startOfDay(for: $0.date) })

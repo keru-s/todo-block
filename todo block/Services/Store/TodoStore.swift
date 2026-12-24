@@ -65,14 +65,14 @@ enum TodoSaveStatus: Equatable { case saved, queued, unsaved }
     @discardableResult func undo() -> Bool { undo(displayScope: .all) != nil }
 
     @discardableResult func undo(displayScope: TodoHistoryDisplayScope) -> TodoHistoryExecutionResult? {
-        flushPendingTextEdit()
+        guard !textEditSession.hasPendingSegment || flushPendingTextEdit() else { return nil }
         return undoManager.undo(displayScope: displayScope, store: self)
     }
 
     @discardableResult func redo() -> Bool { redo(displayScope: .all) != nil }
 
     @discardableResult func redo(displayScope: TodoHistoryDisplayScope) -> TodoHistoryExecutionResult? {
-        flushPendingTextEdit()
+        guard !textEditSession.hasPendingSegment || flushPendingTextEdit() else { return nil }
         return undoManager.redo(displayScope: displayScope, store: self)
     }
 

@@ -129,11 +129,13 @@ extension TodoStore {
         return undoManager.perform(operation, store: self)
     }
 
-    @discardableResult func restoreItems(from snapshots: [TodoItemSnapshot]) -> Bool {
+    func restoreItems(
+        from snapshots: [TodoItemSnapshot], restoring sections: @autoclosure () -> [TodoDaySectionSnapshot]
+    ) -> Bool {
         guard snapshots.isEmpty == false else { return true }
         // 只有同一身份的待删除记录会和 SwiftData 唯一键冲突。新行沿用合并保存。
         if snapshots.contains(where: { pendingDeletionIDs.contains($0.id) }), !flushPendingChangesSync() {
-            return restoreItemsAfterFailedSave(snapshots)
+            return restoreItemsAfterFailedSave(snapshots, restoring: sections())
         }
         guard snapshots.allSatisfy({ todoItemsCache[$0.id] == nil }) else { return false }
 
@@ -148,11 +150,17 @@ extension TodoStore {
         return true
     }
 
-    private func restoreItemsAfterFailedSave(_ restored: [TodoItemSnapshot]) -> Bool {
+    private func restoreItemsAfterFailedSave(
+        _ restored: [TodoItemSnapshot], restoring targetSections: [TodoDaySectionSnapshot]
+    ) -> Bool {
         guard let modelContext else { return false }
         var desiredItems = todoItemsCache.mapValues(TodoItemSnapshot.init(from:))
         var sections = daySectionsCache.mapValues(TodoDaySectionSnapshot.init)
         for snapshot in restored { desiredItems[snapshot.id] = snapshot }
+        for snapshot in targetSections {
+            if let current = daySection(on: snapshot.date) { sections.removeValue(forKey: current.id) }
+            sections[snapshot.id] = snapshot
+        }
 
         // rollback 后，属性读取可能仍命中旧缓存。记录待写对象，恢复时完整重放其快照。
         let changed = Set(modelContext.changedModelsArray.map { ObjectIdentifier($0) })
@@ -208,7 +216,9 @@ extension TodoStore {
                 modelContext.delete(section)
                 continue
             }
-            if changed.contains(ObjectIdentifier(section)) { snapshot.apply(to: section) }
+            if daySectionsCache[section.id] == nil || changed.contains(ObjectIdentifier(section)) {
+                snapshot.apply(to: section)
+            }
             rebuiltSections[section.id] = section
         }
         for snapshot in sections.values {
@@ -255,11 +265,14 @@ extension TodoStore {
     }
 
     func toggleComplete(_ item: TodoItem) {
-        setCompletion(of: [item.id], in: destination(for: item), isCompleted: !item.isCompleted)
+        setCompletion(of: [item.id], isCompleted: !item.isCompleted)
     }
 
-    func setCompletion(of itemIds: Set<UUID>, in destination: TodoDropDestination, isCompleted: Bool) {
-        let transitions = TodoCompletionRule.transitions(in: snapshots(in: destination), for: itemIds, isCompleted: isCompleted)
+    func setCompletion(of itemIds: Set<UUID>, isCompleted: Bool) {
+        let destinations = Set(itemIds.compactMap { todoItemsCache[$0].map { destination(for: $0) } })
+        let transitions = destinations.flatMap {
+            TodoCompletionRule.transitions(in: snapshots(in: $0), for: itemIds, isCompleted: isCompleted)
+        }
         guard !transitions.isEmpty else { return }
         undoManager.perform(TodoOperationUnit(actionName: "勾选", itemTransitions: transitions), store: self)
     }
@@ -306,9 +319,11 @@ private extension TodoDaySectionSnapshot {
 
 private extension TodoItemSnapshot {
     func makeItem(updatedAt: Date = .now) -> TodoItem {
-        TodoItem(
+        let item = TodoItem(
             id: id, title: title, isCompleted: isCompleted, indentLevel: indentLevel, sortOrder: sortOrder,
             containerKindRaw: containerKindRaw, dayDate: dayDate, createdAt: createdAt, updatedAt: updatedAt)
+        if item.dayDate != dayDate { apply(to: item, from: TodoItemSnapshot(from: item), updatedAt: updatedAt) }
+        return item
     }
 
     func apply(to item: TodoItem, from previous: TodoItemSnapshot? = nil, updatedAt: Date = .now) {
