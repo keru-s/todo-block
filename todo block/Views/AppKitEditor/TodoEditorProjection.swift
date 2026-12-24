@@ -2,11 +2,9 @@ import Foundation
 import Observation
 
 /// 选择变化只重建选中态。待办、日期、筛选范围变化时重新读取模型。
-@MainActor
-final class TodoEditorProjection {
+@MainActor final class TodoEditorProjection {
     @Observable fileprivate final class Revision { var valid = true }
-    private var cache: (scope: TodoClipboardScope, calendar: Calendar, revision: Revision,
-                        sections: [TodoEditorSectionSnapshot])?
+    private var cache: (scope: TodoClipboardScope, calendar: Calendar, revision: Revision, sections: [TodoEditorSectionSnapshot])?
 
     func sections(_ scope: TodoClipboardScope, selection: SelectionManager) -> [TodoEditorSectionSnapshot] {
         let calendar = Calendar.current
@@ -26,21 +24,22 @@ final class TodoEditorProjection {
 
     private func read(_ scope: TodoClipboardScope) -> [TodoEditorSectionSnapshot] {
         let store = TodoStore.shared
-        func group(_ kind: UInt8, _ index: UInt8, _ title: String, _ destination: TodoDropDestination) -> TodoEditorSectionSnapshot {
+        func rows(_ destination: TodoDropDestination) -> [TodoEditorItemSnapshot] {
+            store.orderedRows(in: destination).map { TodoEditorItemSnapshot(row: $0.row) }
+        }
+        func group(_ kind: UInt8, _ index: UInt8, _ title: String, _ destination: TodoDropDestination)
+            -> TodoEditorSectionSnapshot
+        {
             TodoEditorSectionSnapshot(
-                id: UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, kind, index)),
-                title: title, destination: destination,
-                items: store.items(in: destination).map { TodoEditorItemSnapshot(item: $0) }
-            )
+                id: UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, kind, index)), title: title, destination: destination,
+                items: rows(destination))
         }
         switch scope {
-        case .day(let date):
-            return [group(2, 1, "今日待办", .scheduled(date: date))]
-        case .longTerm:
-            return [group(1, 1, "紧急", .longTerm(isUrgent: true)), group(1, 2, "重要", .longTerm(isUrgent: false))]
+        case .day(let date): return [group(2, 1, "今日待办", .scheduled(date: date))]
+        case .longTerm: return [group(1, 1, "紧急", .longTerm(isUrgent: true)), group(1, 2, "重要", .longTerm(isUrgent: false))]
         case .scheduledMonth(let year, let month):
             return store.sections(year: year, month: month).map {
-                TodoEditorSectionSnapshot(section: $0, items: store.items(for: $0.date))
+                TodoEditorSectionSnapshot(section: $0, content: rows(.scheduled(date: $0.date)))
             }
         }
     }

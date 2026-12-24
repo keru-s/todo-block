@@ -1,8 +1,3 @@
-//
-//  MenuBarPopoverNotifications.swift
-//  todo block
-//
-
 import Foundation
 
 extension Notification.Name {

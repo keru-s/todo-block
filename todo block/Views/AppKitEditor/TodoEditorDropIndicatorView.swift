@@ -1,12 +1,6 @@
-//
-//  TodoEditorDropIndicatorView.swift
-//  todo block
-//
-
 import AppKit
 
-@MainActor
-final class TodoEditorDropIndicatorView: NSView {
+@MainActor final class TodoEditorDropIndicatorView: NSView {
     private let lineLayer = CALayer()
     private let dotLayer = CAShapeLayer()
 
@@ -18,10 +12,7 @@ final class TodoEditorDropIndicatorView: NSView {
         isHidden = true
     }
 
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        nil
-    }
+    @available(*, unavailable) required init?(coder: NSCoder) { nil }
 
     func show(x: CGFloat, y: CGFloat, indentLevel: Int, width: CGFloat) {
         lineLayer.backgroundColor = TodoDesignTokens.accent.cgColor
@@ -35,7 +26,5 @@ final class TodoEditorDropIndicatorView: NSView {
         isHidden = false
     }
 
-    func hide() {
-        isHidden = true
-    }
+    func hide() { isHidden = true }
 }

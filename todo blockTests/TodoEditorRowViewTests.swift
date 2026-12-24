@@ -370,8 +370,7 @@ final class TodoEditorRowViewTests: XCTestCase {
         window.contentView = controller.view
         controller.view.layoutSubtreeIfNeeded()
         let group = try XCTUnwrap(firstSubview(of: TodoEditorSectionView.self, in: controller.view))
-        let stack = try XCTUnwrap(firstSubview(of: NSStackView.self, in: group))
-        let rows = stack.arrangedSubviews.compactMap { $0 as? TodoEditorRowView }
+        let rows = group.orderedRows
         guard rows.count == 2 else { return XCTFail("应仅显示 A 和 B") }
         let handle = try XCTUnwrap(firstSubview(of: TodoEditorDragHandleView.self, in: rows[1]))
         let indicator = try XCTUnwrap(firstSubview(of: TodoEditorDropIndicatorView.self, in: controller.view))
@@ -449,8 +448,7 @@ final class TodoEditorRowViewTests: XCTestCase {
         window.contentView = controller.view
         controller.view.layoutSubtreeIfNeeded()
         let group = try XCTUnwrap(firstSubview(of: TodoEditorSectionView.self, in: controller.view))
-        let stack = try XCTUnwrap(firstSubview(of: NSStackView.self, in: group))
-        let rows = stack.arrangedSubviews.compactMap { $0 as? TodoEditorRowView }
+        let rows = group.orderedRows
         guard rows.count == 6 else { return XCTFail("已完成的第 3 行应隐藏") }
         let handle = try XCTUnwrap(firstSubview(of: TodoEditorDragHandleView.self, in: rows[4]))
         let grab = handle.convert(NSPoint(x: handle.bounds.midX, y: handle.bounds.midY), to: nil)
@@ -1451,6 +1449,71 @@ final class TodoEditorRowViewTests: XCTestCase {
                 }
                 XCTAssertEqual(try pixels(), idle)
             }
+        }
+    }
+
+    func testColumnReorderKeepsTheEditingViewAndItsLiveSelection() throws {
+        let controller = TodoEditorViewController()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 300),
+                              styleMask: [.titled], backing: .buffered, defer: true)
+        window.contentViewController = controller
+        defer { window.contentViewController = nil }
+        let day = DaySection()
+        let target = TodoItem(title: "把🌊保留下来", dayDate: day.date)
+        let others = (1...4).map { TodoItem(title: String($0), dayDate: day.date) }
+        let selection = SelectionManager()
+        selection.handleSelect(item: target)
+        let entry = makeEntry()
+        func render(_ items: [TodoItem]) {
+            let snapshot = TodoEditorSectionSnapshot(section: day, items: items, selectionManager: selection)
+            controller.update(sections: [snapshot], emptyTitle: "", editorEntry: entry)
+            controller.view.layoutSubtreeIfNeeded()
+        }
+        render([target] + others)
+        let text = try XCTUnwrap(firstSubview(of: TodoEditorTextView.self, in: controller.view))
+        XCTAssertTrue(window.makeFirstResponder(text))
+        let range = NSRange(location: 1, length: 2)
+        text.setSelectedRange(range)
+        for index in [4, 2, 0, 3] {
+            var items = others
+            items.insert(target, at: index)
+            render(items)
+            XCTAssertTrue(window.firstResponder === text)
+            XCTAssertEqual(text.selectedRange(), range)
+            XCTAssertEqual((text.string as NSString).substring(with: range), "🌊")
+        }
+    }
+
+    func testReorderingAndWrappingKeepEveryRowVisibleWithoutAnExtraRefresh() throws {
+        let controller = TodoEditorViewController()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 260),
+                              styleMask: [.titled], backing: .buffered, defer: true)
+        window.contentViewController = controller
+        defer { window.contentViewController = nil }
+        let day = DaySection()
+        var items = (0..<10).map { TodoItem(title: String($0), indentLevel: $0 % 4, dayDate: day.date) }
+        let entry = makeEntry()
+        var identities = [UUID: ObjectIdentifier]()
+        for width: CGFloat in [340, 720, 480, 340] {
+            items.reverse()
+            items[1].title = String(repeating: "长文本🌊 ", count: 50)
+            window.setContentSize(NSSize(width: width, height: 260))
+            controller.update(sections: [.init(section: day, items: items)], emptyTitle: "", editorEntry: entry)
+            controller.view.layoutSubtreeIfNeeded()
+            let group = try XCTUnwrap(firstSubview(of: TodoEditorSectionView.self, in: controller.view))
+            XCTAssertEqual(group.orderedRows.count, items.count)
+            var y: CGFloat = 0
+            for (row, item) in zip(group.orderedRows, items) {
+                XCTAssertEqual(identities[item.id, default: ObjectIdentifier(row)], ObjectIdentifier(row))
+                identities[item.id] = ObjectIdentifier(row)
+                let text = try XCTUnwrap(firstSubview(of: TodoEditorTextView.self, in: row))
+                XCTAssertEqual(text.string, item.title)
+                XCTAssertEqual(row.frame.minY, y, accuracy: 0.5)
+                XCTAssertEqual(row.frame.width, group.frame.width - 24, accuracy: 0.5)
+                XCTAssertGreaterThanOrEqual(row.frame.height, text.intrinsicContentSize.height + 14)
+                y = row.frame.maxY
+            }
+            XCTAssertEqual(try XCTUnwrap(group.orderedRows.first?.superview).bounds.height, y, accuracy: 0.5)
         }
     }
 

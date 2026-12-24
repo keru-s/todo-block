@@ -1,44 +1,27 @@
-//
-//  TodoEditorPreviewView.swift
-//  todo block
-//
-
-import SwiftUI
 import SwiftData
+import SwiftUI
 
 #if DEBUG
-struct TodoEditorPreviewView: View {
-    let year: Int
-    let month: Int
+    struct TodoEditorPreviewView: View {
+        let year, month: Int
 
-    @State private var selectionManager = SelectionManager()
+        @State private var selectionManager = SelectionManager()
 
-    private var store: TodoStore { TodoStore.shared }
+        private var store: TodoStore { TodoStore.shared }
 
-    private var sections: [TodoEditorSectionSnapshot] {
-        store.sections(year: year, month: month).map { section in
-            TodoEditorSectionSnapshot(
-                section: section,
-                items: store.items(for: section.date),
-                selectionManager: selectionManager
-            )
+        private var sections: [TodoEditorSectionSnapshot] {
+            store.sections(year: year, month: month).map { section in
+                TodoEditorSectionSnapshot(
+                    section: section, items: store.items(for: section.date), selectionManager: selectionManager)
+            }
         }
+
+        var body: some View { TodoEditorRepresentable(sections: sections, emptyTitle: "暂无可预览的待办", editorEntry: .readOnly) }
     }
 
-    var body: some View {
-        TodoEditorRepresentable(
-            sections: sections,
-            emptyTitle: "暂无可预览的待办",
-            editorEntry: .readOnly
-        )
+    #Preview("AppKit Editor Skeleton") {
+        let container = TodoPreviewSupport.bootstrap()
+
+        return TodoEditorPreviewView(year: 2026, month: 1).modelContainer(container).frame(width: 520, height: 420)
     }
-}
-
-#Preview("AppKit Editor Skeleton") {
-    let container = TodoPreviewSupport.bootstrap()
-
-    return TodoEditorPreviewView(year: 2026, month: 1)
-        .modelContainer(container)
-        .frame(width: 520, height: 420)
-}
 #endif

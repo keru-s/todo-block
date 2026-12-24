@@ -1,10 +1,3 @@
-//
-//  NSAlert+ErrorPresentation.swift
-//  todo block
-//
-//  Created by Kimi on 2026/8/30.
-//
-
 import AppKit
 
 extension NSAlert {

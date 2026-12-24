@@ -1,8 +1,3 @@
-//
-//  TodoDesignTokens.swift
-//  todo block
-//
-
 import AppKit
 import SwiftUI
 
@@ -26,11 +21,7 @@ enum TodoDesignTokens {
     private static func adaptive(_ light: Int, _ dark: Int, contrast: NSColor? = nil) -> NSColor {
         func color(_ rgb: Int) -> NSColor {
             NSColor(
-                srgbRed: CGFloat(rgb >> 16) / 255,
-                green: CGFloat(rgb >> 8 & 255) / 255,
-                blue: CGFloat(rgb & 255) / 255,
-                alpha: 1
-            )
+                srgbRed: CGFloat(rgb >> 16) / 255, green: CGFloat(rgb >> 8 & 255) / 255, blue: CGFloat(rgb & 255) / 255, alpha: 1)
         }
 
         let day = color(light)
@@ -54,12 +45,7 @@ enum TodoDesignTokens {
 }
 
 extension ToolbarContent {
-    @ToolbarContentBuilder
-    func withoutToolbarGlass() -> some ToolbarContent {
-        if #available(macOS 26.0, *) {
-            sharedBackgroundVisibility(.hidden)
-        } else {
-            self
-        }
+    @ToolbarContentBuilder func withoutToolbarGlass() -> some ToolbarContent {
+        if #available(macOS 26.0, *) { sharedBackgroundVisibility(.hidden) } else { self }
     }
 }

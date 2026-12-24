@@ -54,11 +54,3 @@ final class TodoCompletionRuleTests: XCTestCase {
         )
     }
 }
-
-@MainActor
-extension TodoCompletionRule {
-    static func transitions(in rows: [TodoItemSnapshot], for ids: Set<UUID>, isCompleted: Bool) -> [TodoItemTransition] {
-        let input = rows.map { Row(id: $0.id, indentLevel: $0.indentLevel, isCompleted: $0.isCompleted, sortOrder: $0.sortOrder) }
-        return transitions(in: input, for: ids, isCompleted: isCompleted) { rows[$0] }
-    }
-}

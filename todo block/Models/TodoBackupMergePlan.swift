@@ -1,10 +1,3 @@
-//
-//  TodoBackupMergePlan.swift
-//  todo block
-//
-//  Created by Codex on 2026/8/26.
-//
-
 import Foundation
 
 nonisolated struct TodoBackupLocalSnapshot: Equatable, Sendable {
@@ -13,33 +6,25 @@ nonisolated struct TodoBackupLocalSnapshot: Equatable, Sendable {
 }
 
 enum TodoBackupMergeReason: Equatable, Sendable {
-    case importedNewer
-    case localNewer
-    case equalTimestampConflict
+    case importedNewer, localNewer, equalTimestampConflict
 
     var displayText: String {
         switch self {
-        case .importedNewer:
-            "导入版本更新时间较新"
-        case .localNewer:
-            "本地版本更新时间较新"
-        case .equalTimestampConflict:
-            "更新时间相同但内容不同，保留本地"
+        case .importedNewer: "导入版本更新时间较新"
+        case .localNewer: "本地版本更新时间较新"
+        case .equalTimestampConflict: "更新时间相同但内容不同，保留本地"
         }
     }
 }
 
 struct TodoBackupFieldDifference: Equatable, Identifiable, Sendable {
-    let fieldName: String
-    let localValue: String
-    let importedValue: String
+    let fieldName, localValue, importedValue: String
 
     var id: String { fieldName }
 }
 
 struct TodoBackupItemChange: Equatable, Identifiable, Sendable {
-    let local: TodoBackupItem
-    let imported: TodoBackupItem
+    let local, imported: TodoBackupItem
     let reason: TodoBackupMergeReason
     let differences: [TodoBackupFieldDifference]
     let hasStructuralDifference: Bool
@@ -48,8 +33,7 @@ struct TodoBackupItemChange: Equatable, Identifiable, Sendable {
 }
 
 struct TodoBackupDaySectionChange: Equatable, Identifiable, Sendable {
-    let local: TodoBackupDaySection
-    let imported: TodoBackupDaySection
+    let local, imported: TodoBackupDaySection
     let reason: TodoBackupMergeReason
     let differences: [TodoBackupFieldDifference]
 
@@ -77,57 +61,35 @@ struct TodoBackupMergePlan: Equatable, Sendable {
     var previewAdditionCount: Int { additions.count + daySectionAdditions.count }
     var previewUpdateCount: Int { updates.count + daySectionUpdates.count }
     var previewKeptLocalCount: Int {
-        keptLocal.count
-            + localOnlyItemIDs.count
-            + daySectionsKeptLocal.count
-            + localOnlyDaySectionDates.count
+        keptLocal.count + localOnlyItemIDs.count + daySectionsKeptLocal.count + localOnlyDaySectionDates.count
     }
-    var previewUnchangedCount: Int {
-        unchangedItemIDs.count + unchangedDaySectionDates.count
-    }
+    var previewUnchangedCount: Int { unchangedItemIDs.count + unchangedDaySectionDates.count }
 
     var previewContent: TodoBackupImportPreviewContent {
         TodoBackupImportPreviewContent(
-            additionCount: previewAdditionCount,
-            keptLocalCount: previewKeptLocalCount,
-            unchangedCount: previewUnchangedCount,
-            itemUpdates: updates,
-            itemsKeptLocal: keptLocal,
-            daySectionUpdates: daySectionUpdates,
-            daySectionsKeptLocal: daySectionsKeptLocal
-        )
+            additionCount: previewAdditionCount, keptLocalCount: previewKeptLocalCount, unchangedCount: previewUnchangedCount,
+            itemUpdates: updates, itemsKeptLocal: keptLocal, daySectionUpdates: daySectionUpdates,
+            daySectionsKeptLocal: daySectionsKeptLocal)
     }
 
     var hasDataChanges: Bool {
-        additions.isEmpty == false
-            || updates.isEmpty == false
-            || daySectionAdditions.isEmpty == false
+        additions.isEmpty == false || updates.isEmpty == false || daySectionAdditions.isEmpty == false
             || daySectionUpdates.isEmpty == false
     }
 }
 
 struct TodoBackupImportPreviewContent: Equatable, Sendable {
-    let additionCount: Int
-    let keptLocalCount: Int
-    let unchangedCount: Int
+    let additionCount, keptLocalCount, unchangedCount: Int
     let itemUpdates: [TodoBackupItemChange]
     let itemsKeptLocal: [TodoBackupItemChange]
     let daySectionUpdates: [TodoBackupDaySectionChange]
     let daySectionsKeptLocal: [TodoBackupDaySectionChange]
 
-    var updateCount: Int {
-        itemUpdates.count + daySectionUpdates.count
-    }
+    var updateCount: Int { itemUpdates.count + daySectionUpdates.count }
 
-    var hasTodoDetails: Bool {
-        itemUpdates.isEmpty == false || itemsKeptLocal.isEmpty == false
-    }
+    var hasTodoDetails: Bool { itemUpdates.isEmpty == false || itemsKeptLocal.isEmpty == false }
 
-    var hasDaySectionDetails: Bool {
-        daySectionUpdates.isEmpty == false || daySectionsKeptLocal.isEmpty == false
-    }
+    var hasDaySectionDetails: Bool { daySectionUpdates.isEmpty == false || daySectionsKeptLocal.isEmpty == false }
 
-    var hasReviewDetails: Bool {
-        hasTodoDetails || hasDaySectionDetails
-    }
+    var hasReviewDetails: Bool { hasTodoDetails || hasDaySectionDetails }
 }

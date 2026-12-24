@@ -1,31 +1,22 @@
-//
-//  TodoItem.swift
-//  todo block
-//
-//  Created by Claude on 2026/1/17.
-//
-
 import Foundation
 import SwiftData
 
 nonisolated enum TodoContainerKind: String, Codable, CaseIterable, Sendable {
-    case scheduled
-    case longTermUrgent
+    case scheduled, longTermUrgent
     case longTermImportant = "longTermNonUrgent"
 }
 
-@Model
-final class TodoItem {
+@Model final class TodoItem {
     static let maxIndentLevel = 4
 
     @Attribute(.unique) var id: UUID = UUID()
     var title: String = ""
     var isCompleted: Bool = false
-    var indentLevel: Int = 0          // 0-4，最多 5 层（顶层为 0）
-    var sortOrder: Double = 0         // 用于拖拽排序
+    var indentLevel: Int = 0  // 0-4，最多 5 层（顶层为 0）
+    var sortOrder: Double = 0  // 用于拖拽排序
 
     var containerKindRaw: String = TodoContainerKind.scheduled.rawValue
-    var dayDate: Date = Date()        // 所属日期（只保留年月日）
+    var dayDate: Date = Date()  // 所属日期（只保留年月日）
     var createdAt: Date = Date()
     var updatedAt: Date = Date()
 
@@ -33,16 +24,9 @@ final class TodoItem {
         get { TodoContainerKind(rawValue: containerKindRaw) ?? .scheduled }
         set { containerKindRaw = newValue.rawValue }
     }
-    
     init(
-        id: UUID = UUID(),
-        title: String = "",
-        isCompleted: Bool = false,
-        indentLevel: Int = 0,
-        sortOrder: Double = 0,
-        containerKindRaw: String = TodoContainerKind.scheduled.rawValue,
-        dayDate: Date = Date(),
-        createdAt: Date = Date(),
+        id: UUID = UUID(), title: String = "", isCompleted: Bool = false, indentLevel: Int = 0, sortOrder: Double = 0,
+        containerKindRaw: String = TodoContainerKind.scheduled.rawValue, dayDate: Date = Date(), createdAt: Date = Date(),
         updatedAt: Date = Date()
     ) {
         self.id = id
@@ -55,9 +39,6 @@ final class TodoItem {
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }
-    
-    // MARK: - 便捷方法
-    
     /// 增加缩进层级
     func indent() {
         if indentLevel < Self.maxIndentLevel {
@@ -65,7 +46,6 @@ final class TodoItem {
             updatedAt = Date()
         }
     }
-    
     /// 减少缩进层级
     func outdent() {
         if indentLevel > 0 {
@@ -73,5 +53,4 @@ final class TodoItem {
             updatedAt = Date()
         }
     }
-    
 }

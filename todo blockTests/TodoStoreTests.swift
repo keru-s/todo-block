@@ -40,6 +40,44 @@ final class TodoStoreTests: XCTestCase {
         // Since we re-initialize with a fresh context, it should reload from empty
     }
     
+    func testOrderedRowsMatchLiveModelsAfterInterleavedEdits() throws {
+        let store = TodoStore.shared
+        let days = [Date(), Date().addingTimeInterval(172800)]
+        let groups = days.map { day in (0..<13).map { store.createItem(title: String($0), dayDate: day) } }
+        try descriptor.mainContext.save()
+        for i in 0..<96 {
+            let item = groups[i % 2][i * 7 % 13]
+            item.sortOrder = Double(i % 5)
+            item.indentLevel = i % 4
+            item.title = "新内容 🌊 \(i)"
+            item.isCompleted.toggle()
+            for (day, items) in zip(days, groups) {
+                let rows = store.orderedRows(in: .scheduled(date: day))
+                let expected = items.sorted {
+                    ($0.sortOrder, $0.id.uuidString) < ($1.sortOrder, $1.id.uuidString)
+                }
+                XCTAssertEqual(rows.map(\.row.id), expected.map(\.id))
+                for (entry, model) in zip(rows, expected) {
+                    XCTAssertTrue(entry.item === model)
+                    XCTAssertTrue(entry.row.matchesUserState(of: model))
+                    XCTAssertEqual(entry.row.updatedAt, model.updatedAt)
+                }
+            }
+        }
+    }
+
+    func testFirstQueryDuringUncommittedDeletionDoesNotLoseRestoredItem() throws {
+        let context = descriptor.mainContext
+        let store = TodoStore.shared
+        let day = Date()
+        let item = store.createItem(title: "恢复", dayDate: day)
+        try context.save()
+        context.delete(item)
+        XCTAssertTrue(store.items(for: day).isEmpty)
+        context.rollback()
+        XCTAssertEqual(store.items(for: day).map(\.id), [item.id])
+    }
+
     func testCreateItem() {
         let store = TodoStore.shared
         let date = Date()
@@ -967,6 +1005,28 @@ final class TodoStoreTests: XCTestCase {
         XCTAssertTrue(didSave)
         XCTAssertFalse(descriptor.mainContext.hasChanges, "flush 后不应再有 pending 变更")
         XCTAssertNil(store.lastSaveError)
+    }
+
+    func testSaveBurstSharesOneTaskAndAdvancesASlowerRetry() async throws {
+        let store = TodoStore.shared
+        store.saveRetryInterval = .seconds(30)
+        store.saveAction = { _ in throw SimulatedSaveFailure.unavailable }
+        let row = store.createItem(title: "first", dayDate: .now)
+        XCTAssertFalse(store.flushPendingChangesSync())
+        let retry = try XCTUnwrap(store.saveTask)
+        store.saveAction = { try $0.save() }
+        store.scheduleSave()
+        XCTAssertTrue(retry.isCancelled)
+        let burst = try XCTUnwrap(store.saveTask)
+        for n in 1...100 {
+            row.title = "edit-\(n)"
+            store.scheduleSave()
+            XCTAssertEqual(store.saveTask, burst)
+        }
+        try await waitUntil { store.saveStatus == .saved }
+        XCTAssertNil(store.saveTask)
+        XCTAssertFalse(descriptor.mainContext.hasChanges)
+        XCTAssertEqual(row.title, "edit-100")
     }
 
     func testQueuedSavesCoalesceWithoutShowingAnUnsavedWarning() async throws {

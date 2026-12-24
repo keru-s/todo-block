@@ -1,24 +1,9 @@
-//
-//  TodoBackupDocument.swift
-//  todo block
-//
-//  Created by Codex on 2026/8/26.
-//
-
 import Foundation
 
 /// 与设备时区无关的日历日期。JSON 中固定编码为 yyyy-MM-dd。
-nonisolated struct TodoBackupCalendarDate: Codable, Equatable, Hashable, Sendable {
-    let year: Int
-    let month: Int
-    let day: Int
+nonisolated struct TodoBackupCalendarDate: Codable, Equatable, Hashable, Sendable { let year, month, day: Int }
 
-    init(year: Int, month: Int, day: Int) {
-        self.year = year
-        self.month = month
-        self.day = day
-    }
-
+nonisolated extension TodoBackupCalendarDate {
     init(date: Date, calendar: Calendar = .current) {
         let components = calendar.dateComponents([.year, .month, .day], from: date)
         self.year = components.year ?? 1
@@ -27,8 +12,7 @@ nonisolated struct TodoBackupCalendarDate: Codable, Equatable, Hashable, Sendabl
     }
 
     func date(in calendar: Calendar = .current) -> Date? {
-        calendar.date(from: DateComponents(year: year, month: month, day: day))
-            .map { calendar.startOfDay(for: $0) }
+        calendar.date(from: DateComponents(year: year, month: month, day: day)).map { calendar.startOfDay(for: $0) }
     }
 
     var canonicalString: String {
@@ -42,44 +26,21 @@ nonisolated struct TodoBackupCalendarDate: Codable, Equatable, Hashable, Sendabl
         let container = try decoder.singleValueContainer()
         let value = try container.decode(String.self)
         let parts = value.split(separator: "-", omittingEmptySubsequences: false)
-        guard
-            parts.count == 3,
-            parts[0].count == 4,
-            parts[1].count == 2,
-            parts[2].count == 2,
-            let year = Int(parts[0]),
-            let month = Int(parts[1]),
-            let day = Int(parts[2]),
-            (1 ... 12).contains(month),
-            (1 ... 31).contains(day)
+        guard parts.count == 3, parts[0].count == 4, parts[1].count == 2, parts[2].count == 2, let year = Int(parts[0]),
+            let month = Int(parts[1]), let day = Int(parts[2]), (1...12).contains(month), (1...31).contains(day)
         else {
-            throw DecodingError.dataCorruptedError(
-                in: container,
-                debugDescription: "Expected calendar date in yyyy-MM-dd format"
-            )
+            throw DecodingError.dataCorruptedError(in: container, debugDescription: "Expected calendar date in yyyy-MM-dd format")
         }
 
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .gmt
-        let components = DateComponents(
-            calendar: calendar,
-            timeZone: calendar.timeZone,
-            year: year,
-            month: month,
-            day: day
-        )
+        let components = DateComponents(calendar: calendar, timeZone: calendar.timeZone, year: year, month: month, day: day)
         guard let date = calendar.date(from: components) else {
-            throw DecodingError.dataCorruptedError(
-                in: container,
-                debugDescription: "Invalid calendar date"
-            )
+            throw DecodingError.dataCorruptedError(in: container, debugDescription: "Invalid calendar date")
         }
         let roundTrip = calendar.dateComponents([.year, .month, .day], from: date)
         guard roundTrip.year == year, roundTrip.month == month, roundTrip.day == day else {
-            throw DecodingError.dataCorruptedError(
-                in: container,
-                debugDescription: "Invalid calendar date"
-            )
+            throw DecodingError.dataCorruptedError(in: container, debugDescription: "Invalid calendar date")
         }
 
         self.init(year: year, month: month, day: day)
@@ -99,8 +60,7 @@ nonisolated struct TodoBackupItem: Codable, Equatable, Identifiable, Sendable {
     let sortOrder: Double
     let containerKind: TodoContainerKind
     let dayDate: TodoBackupCalendarDate
-    let createdAt: Date
-    let updatedAt: Date
+    let createdAt, updatedAt: Date
 }
 
 nonisolated struct TodoBackupDaySection: Codable, Equatable, Identifiable, Sendable {
@@ -108,8 +68,7 @@ nonisolated struct TodoBackupDaySection: Codable, Equatable, Identifiable, Senda
     let date: TodoBackupCalendarDate
     let title: String
     let sortOrder: Double
-    let createdAt: Date
-    let updatedAt: Date
+    let createdAt, updatedAt: Date
 }
 
 /// Todo Block 的权威全量备份文档。
@@ -124,10 +83,7 @@ nonisolated struct TodoBackupDocument: Codable, Equatable, Sendable {
     let daySections: [TodoBackupDaySection]
 
     init(
-        format: String = Self.formatIdentifier,
-        version: Int = Self.currentVersion,
-        exportedAt: Date,
-        items: [TodoBackupItem],
+        format: String = Self.formatIdentifier, version: Int = Self.currentVersion, exportedAt: Date, items: [TodoBackupItem],
         daySections: [TodoBackupDaySection]
     ) {
         self.format = format
