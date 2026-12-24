@@ -209,7 +209,7 @@ final class SelectionBenchmarks: XCTestCase {
             store.initialize(with: context)
             let selection = SelectionManager()
             let module = TodoListParticipationModule(actionModule: TodoListActionModule(
-                store: store, selectionManager: selection, commandScope: scope))
+                store: store, selectionManager: selection, commandScope: scope, todayProvider: { day }))
             module.appear(isActive: true)
             let editor = module.editorEntry
             let projection = TodoEditorProjection()
