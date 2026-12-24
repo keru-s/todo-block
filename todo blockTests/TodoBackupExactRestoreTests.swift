@@ -19,13 +19,7 @@ final class TodoBackupExactRestoreTests: XCTestCase {
     private var temporaryDirectory: URL?
 
     override func setUp() async throws {
-        let configuration = ModelConfiguration(isStoredInMemoryOnly: true)
-        let container = try ModelContainer(
-            for: TodoItem.self,
-            DaySection.self,
-            TodoBackupConsumptionState.self,
-            configurations: configuration
-        )
+        let container = try TestStore.memory()
         modelContainer = container
         TodoStore.shared.reset()
         TodoStore.shared.initialize(with: container.mainContext)
@@ -458,16 +452,7 @@ final class TodoBackupExactRestoreTests: XCTestCase {
             at: root,
             withIntermediateDirectories: true
         )
-        let schema = Schema([
-            TodoItem.self,
-            DaySection.self,
-            TodoBackupConsumptionState.self
-        ])
-        let configuration = ModelConfiguration(
-            schema: schema,
-            url: root.appending(path: "TodoStore.sqlite")
-        )
-        return try ModelContainer(for: schema, configurations: [configuration])
+        return try TestStore.reopen(in: root)
     }
 
     private func makeDate(year: Int, month: Int, day: Int) throws -> Date {

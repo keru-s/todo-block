@@ -8,6 +8,7 @@ import CoreGraphics
 import XCTest
 @testable import todo_block
 
+@MainActor
 final class TodoEditorDropResolverTests: XCTestCase {
     func testHorizontalLocationResolvesIndentFromListContentOrigin() {
         let baseX: CGFloat = 120

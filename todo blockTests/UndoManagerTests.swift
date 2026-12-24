@@ -16,8 +16,7 @@ final class UndoManagerTests: XCTestCase {
     var descriptor: ModelContainer!
 
     override func setUp() async throws {
-        let config = ModelConfiguration(isStoredInMemoryOnly: true)
-        descriptor = try ModelContainer(for: TodoItem.self, DaySection.self, configurations: config)
+        descriptor = try TestStore.memory()
 
         TodoStore.shared.reset()
         TodoStore.shared.initialize(with: descriptor.mainContext)
@@ -170,7 +169,7 @@ final class UndoManagerTests: XCTestCase {
         store.undoManager.clear()
 
         store.toggleComplete(parent)
-        store.deleteItemForOperationApplication(child)
+        store.deleteItemsForOperationApplication([child])
 
         XCTAssertFalse(store.undo())
         XCTAssertTrue(parent.isCompleted)
@@ -188,7 +187,7 @@ final class UndoManagerTests: XCTestCase {
 
         store.toggleComplete(first)
         store.toggleComplete(parent)
-        store.deleteItemForOperationApplication(child)
+        store.deleteItemsForOperationApplication([child])
 
         XCTAssertTrue(store.undo())
         XCTAssertFalse(first.isCompleted)
@@ -410,7 +409,7 @@ final class UndoManagerTests: XCTestCase {
         let b = store.createItem(title: "B", dayDate: date)
 
         // 绕过 deleteItem 注册的 undo，让栈顶的“创建 B”记录失效。
-        store.deleteItemForOperationApplication(b)
+        store.deleteItemsForOperationApplication([b])
         XCTAssertEqual(store.items(for: date).count, 1)
 
         XCTAssertTrue(store.undo(), "一次撤销应跳过失效记录并执行更早的有效记录")
@@ -431,7 +430,7 @@ final class UndoManagerTests: XCTestCase {
         guard let restored = store.todoItemsCache[item.id] else {
             return XCTFail("撤销删除后应恢复项目")
         }
-        store.deleteItemForOperationApplication(restored)
+        store.deleteItemsForOperationApplication([restored])
 
         XCTAssertFalse(store.redo(), "失效的恢复记录应被丢弃，不能报告为已执行")
         XCTAssertFalse(store.canRedo)

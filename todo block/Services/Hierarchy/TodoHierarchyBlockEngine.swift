@@ -1,0 +1,101 @@
+import Foundation
+
+struct TodoHierarchyBlock: Equatable {
+    let range: Range<Int>
+    let itemIds: [UUID]
+    let rootIndentLevel: Int
+}
+
+enum TodoHierarchyBlockEngine {
+    static func blockRange(startingAt startIndex: Int, indentLevels: [Int]) -> Range<Int> {
+        let rootIndentLevel = indentLevels[startIndex]
+        var endIndex = startIndex + 1
+        while endIndex < indentLevels.count, indentLevels[endIndex] > rootIndentLevel { endIndex += 1 }
+        return startIndex..<endIndex
+    }
+
+    static func normalizedIndentLevels(in items: [TodoItem]) -> [Int] {
+        normalizedIndentLevels(items.map(\.indentLevel), baseIndentLevel: 0)
+    }
+
+    static func normalizedIndentLevels(_ indentLevels: [Int], baseIndentLevel: Int) -> [Int] {
+        var previous: Int?
+        return indentLevels.map { raw in
+            let depth = normalizedDepth(raw, previous: previous, base: baseIndentLevel)
+            previous = depth
+            return depth
+        }
+    }
+
+    static func normalizedDepth(_ raw: Int, previous: Int?, base: Int) -> Int {
+        let limit = previous.map { $0 + 1 } ?? max(0, base)
+        return min(max(raw, 0), limit, TodoItem.maxIndentLevel)
+    }
+
+    static func visibilityStep(level: Int, completed: Bool, suffix: Int) -> (hidden: Bool, state: Int) {
+        if completed && suffix <= level { return (true, suffix) }
+        return (false, level)
+    }
+
+    static func hiddenCompletedIndices(normalizedLevels: [Int], isCompleted: (Int) -> Bool) -> IndexSet {
+        var hidden = IndexSet()
+        var nextVisibleLevel = -1
+        for index in normalizedLevels.indices.reversed() {
+            let step = visibilityStep(level: normalizedLevels[index], completed: isCompleted(index), suffix: nextVisibleLevel)
+            if step.hidden { hidden.insert(index) }
+            nextVisibleLevel = step.state
+        }
+        return hidden
+    }
+
+    static func itemIdsCoveredByBlocks(rootedAt rootIds: Set<UUID>, in items: [TodoItem]) -> [UUID] {
+        selectedBlocks(rootedAt: rootIds, rows: items.map { ($0.id, $0.indentLevel) }).blocks.flatMap(\.itemIds)
+    }
+
+    static func selectedBlocks(rootedAt rootIds: Set<UUID>, rows: [(id: UUID, indentLevel: Int)]) -> (
+        blocks: [TodoHierarchyBlock], levels: [Int]
+    ) {
+        let levels = normalizedIndentLevels(rows.map(\.indentLevel), baseIndentLevel: 0)
+        var blocks: [TodoHierarchyBlock] = []
+        for (index, row) in rows.enumerated() where index >= (blocks.last?.range.upperBound ?? 0) && rootIds.contains(row.id) {
+            let range = blockRange(startingAt: index, indentLevels: levels)
+            blocks.append(TodoHierarchyBlock(range: range, itemIds: rows[range].map(\.id), rootIndentLevel: levels[index]))
+        }
+        return (blocks, levels)
+    }
+}
+
+struct TodoInsertionOrder {
+    let inserted: [Double]
+    let reindexed: [Double]?
+
+    init<Row>(count: Int, at index: Int, in rows: [Row], by key: KeyPath<Row, Double>) {
+        precondition(count > 0 && (0...rows.count).contains(index))
+        let lower = index > 0 ? rows[index - 1][keyPath: key] : nil
+        let upper = index < rows.count ? rows[index][keyPath: key] : nil
+        let step = lower.flatMap { l in upper.map { ($0 - l) / Double(count + 1) } } ?? 1000
+        let start = lower ?? upper.map { $0 - step * Double(count + 1) } ?? 0
+        let keys = (1...count).map { start + Double($0) * step }
+        if keys.allSatisfy(\.isFinite), keys[0] > (lower ?? -.infinity), keys[count - 1] < (upper ?? .infinity),
+            zip(keys, keys.dropFirst()).allSatisfy(<)
+        {
+            inserted = keys
+            reindexed = nil
+        } else {
+            inserted = (1...count).map { Double(index + $0) * 1000 }
+            reindexed = rows.indices.map { Double($0 + 1 + ($0 < index ? 0 : count)) * 1000 }
+        }
+    }
+
+    func adjustments(in rows: [TodoItemSnapshot], replacing index: Int? = nil, title: String? = nil) -> [TodoItemTransition] {
+        guard let reindexed else {
+            guard let index, let title, title != rows[index].title else { return [] }
+            return [.init(before: rows[index], after: rows[index].replacing(title: title))]
+        }
+        return rows.enumerated().compactMap { i, before in
+            let nextTitle = i == index ? title ?? before.title : before.title
+            guard before.sortOrder != reindexed[i] || before.title != nextTitle else { return nil }
+            return .init(before: before, after: before.replacing(title: nextTitle, sortOrder: reindexed[i]))
+        }
+    }
+}

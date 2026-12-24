@@ -8,11 +8,7 @@ final class TodoListParticipationModuleTests: XCTestCase {
     private var container: ModelContainer?
 
     override func setUp() async throws {
-        let container = try ModelContainer(
-            for: TodoItem.self,
-            DaySection.self,
-            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
-        )
+        let container = try TestStore.memory()
         self.container = container
         TodoStore.shared.reset()
         TodoStore.shared.initialize(with: container.mainContext)
@@ -329,7 +325,7 @@ final class TodoListParticipationModuleTests: XCTestCase {
 
     func testDateEditorActionClaimsBeforeChangingItsItem() {
         let store = TodoStore.shared
-        let item = store.createItem(title: "日期待办", dayDate: .now)
+        let item = store.createItem(title: "日期待办", dayDate: date(year: 2026, month: 7, day: 5))
         let longTerm = makeParticipation()
         let date = makeParticipation(
             scope: .scheduledMonth(year: 2026, month: 7)
@@ -387,12 +383,7 @@ final class TodoListParticipationModuleTests: XCTestCase {
 
         first.update(isActive: true)
         second.update(isActive: true)
-        first.selectionManager.handleSelect(
-            item: item,
-            allItems: [item],
-            shiftPressed: false,
-            cursorPosition: 2
-        )
+        first.selectionManager.handleSelect(item: item, cursorPosition: 2)
         store.undoManager.clear()
 
         let inputSession = TodoTextInputSession.dictation(UUID())
@@ -446,12 +437,7 @@ final class TodoListParticipationModuleTests: XCTestCase {
         )
         first.update(isActive: true)
         second.update(isActive: true)
-        first.selectionManager.handleSelect(
-            item: item,
-            allItems: [item],
-            shiftPressed: false,
-            cursorPosition: 2
-        )
+        first.selectionManager.handleSelect(item: item, cursorPosition: 2)
         store.undoManager.clear()
 
         first.editorEntry.titleChanged(
@@ -486,12 +472,7 @@ final class TodoListParticipationModuleTests: XCTestCase {
             participationIdentity: .mainWindow
         )
         participation.update(isActive: true)
-        participation.selectionManager.handleSelect(
-            item: item,
-            allItems: [item],
-            shiftPressed: false,
-            cursorPosition: 2
-        )
+        participation.selectionManager.handleSelect(item: item, cursorPosition: 2)
         store.undoManager.clear()
 
         participation.editorEntry.titleChanged(
@@ -527,12 +508,7 @@ final class TodoListParticipationModuleTests: XCTestCase {
 
         participation.update(isActive: true)
         other.update(isActive: true)
-        selection.handleSelect(
-            item: focusedItem,
-            allItems: store.items(for: day),
-            shiftPressed: false,
-            cursorPosition: 2
-        )
+        selection.handleSelect(item: focusedItem, cursorPosition: 2)
         store.undoManager.clear()
 
         participation.editorEntry.moveFocus(
@@ -592,12 +568,7 @@ final class TodoListParticipationModuleTests: XCTestCase {
         XCTAssertTrue(store.undo())
         XCTAssertEqual(store.items(for: day).map(\.id), [item.id])
 
-        selection.handleSelect(
-            item: item,
-            allItems: [item],
-            shiftPressed: false,
-            cursorPosition: 0
-        )
+        selection.handleSelect(item: item, cursorPosition: 0)
         participation.update(isActive: false)
         participation.editorEntry.deletePressed(item.id)
         XCTAssertEqual(store.items(for: day).map(\.id), [item.id])
@@ -644,15 +615,10 @@ final class TodoListParticipationModuleTests: XCTestCase {
         let firstItem = store.createItem(title: "第一个", dayDate: day)
         let secondItem = store.createItem(title: "第二个", dayDate: day, afterItem: firstItem)
         let selection = SelectionManager(historyContext: .mainWindow)
-        selection.handleSelect(
-            item: firstItem,
-            allItems: store.items(for: day),
-            shiftPressed: false,
-            cursorPosition: 1
-        )
+        selection.handleSelect(item: firstItem, cursorPosition: 1)
         let first = makeParticipation(
             selectionManager: selection,
-            participationIdentity: .mainWindow
+            participationIdentity: .mainWindow, scope: .scheduledMonth(year: 2026, month: 8)
         )
         let other = makeParticipation(
             participationIdentity: .longTerm
@@ -770,7 +736,7 @@ final class TodoListParticipationModuleTests: XCTestCase {
         let main = makeParticipation()
         main.update(isActive: true)
         let selection = SelectionManager(historyContext: .menuBar)
-        selection.handleSelect(item: item, allItems: [item], shiftPressed: false)
+        selection.handleSelect(item: item)
         let action = TodoListActionModule(
             store: store,
             selectionManager: selection,
@@ -813,7 +779,7 @@ final class TodoListParticipationModuleTests: XCTestCase {
         var now = Date.now
         let item = store.createItem(title: "原", dayDate: now)
         let selection = SelectionManager(historyContext: .menuBar)
-        selection.handleSelect(item: item, allItems: [item], shiftPressed: false, cursorPosition: 1)
+        selection.handleSelect(item: item, cursorPosition: 1)
         var activeTextView: TodoEditorTextView?
         let action = TodoListActionModule(
             store: store,
@@ -964,6 +930,24 @@ final class TodoListParticipationModuleTests: XCTestCase {
         XCTAssertEqual(participation.visibleHistoryRevealRequest?.id, targetRequest?.id)
         XCTAssertEqual(participation.selectionManager.focusedItemId, item.id)
         XCTAssertEqual(participation.selectionManager.cursorPosition, 2)
+    }
+
+    func testReopeningMenuBarDropsSelectionMovedToAnotherList() {
+        let store = TodoStore.shared
+        let first = store.createItem(title: "stays", dayDate: .now)
+        let second = store.createItem(title: "moves", dayDate: .now)
+        let selection = SelectionManager(historyContext: .menuBar)
+        let menu = makeParticipation(selectionManager: selection, participationIdentity: .menuBar)
+        menu.updateTemporaryParticipation(isVisible: true)
+        selection.selectAll(orderedItemIds: [first.id, second.id])
+        menu.updateTemporaryParticipation(isVisible: false)
+        let move = TodoParentChildGroupMoveModule(store: store, selectionManager: SelectionManager())
+        XCTAssertEqual(move.execute(.placeInSidebar(draggedItemId: second.id, destination: .longTerm)), .performed)
+        menu.updateTemporaryParticipation(isVisible: true)
+        XCTAssertEqual(selection.selectedItemIds, [first.id])
+        XCTAssertEqual(ActiveListCommandCoordinator.shared.perform(.toggleCompletion), .performed)
+        XCTAssertTrue(first.isCompleted)
+        XCTAssertFalse(second.isCompleted)
     }
 
     func testMenuBarTemporarilyClaimsThenRestoresThePreviousList() {

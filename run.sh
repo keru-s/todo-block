@@ -1,29 +1,51 @@
 #!/bin/bash
-# 快速编译并运行最新代码：./run.sh
-set -e
+set -euo pipefail
 cd "$(dirname "$0")"
 
-APP="todo block"
+usage() {
+    echo "用法  ./run.sh [--check | --restart | --help]"
+    echo "无参数构建并启动日常版。已有实例时仅 --restart 会在构建成功后请求退出。"
+    echo "--check 依次运行后台测试、签名 Debug 构建和内存样例构建，不打开窗口。"
+}
 
-# 退出正在运行的旧实例，避免覆盖失败或跑到旧版本
-osascript -e "tell application \"$APP\" to quit" 2>/dev/null || true
+case "$#:${1-}" in
+    1:--help|1:-h) usage; exit 0 ;;
+    1:--check)
+        ./scripts/test.sh
+        TODO_DEBUG_OUTPUT="$PWD/build/Check" ./scripts/build-debug.sh
+        exec ./scripts/ui-harness/run.sh --build-only
+        ;;
+    0:|1:--restart) ;;
+    *) usage >&2; exit 64 ;;
+esac
 
-# 团队 ID 可用环境变量覆盖：TODO_DEV_TEAM=XXXXXXXXXX ./run.sh
-TEAM_ID="${TODO_DEV_TEAM:-4727XHULQX}"
+running() {
+    local status=0
+    pgrep -x 'todo block' >/dev/null || status=$?
+    if (( status > 1 )); then exit "$status"; fi
+    return "$status"
+}
 
-# 用团队签名构建（覆盖 NoSigning.Debug.xcconfig），
-# 这样沙盒生效、读写与 Xcode 构建相同的 SwiftData 容器
-xcodebuild \
-  -project "$APP.xcodeproj" \
-  -scheme "$APP" \
-  -configuration Debug \
-  -destination 'platform=macOS' \
-  CODE_SIGNING_ALLOWED=YES \
-  CODE_SIGN_STYLE=Automatic \
-  CODE_SIGN_IDENTITY="Apple Development" \
-  PROVISIONING_PROFILE_SPECIFIER= \
-  DEVELOPMENT_TEAM="$TEAM_ID" \
-  SYMROOT="$PWD/build" \
-  build | grep -E "error|warning: .*\.swift|BUILD" || true
+require_restart() {
+    if [[ "${1:-}" != --restart ]]; then
+        echo "日常版正在运行。如需重新启动，请使用 ./run.sh --restart。" >&2
+        exit 1
+    fi
+}
 
-open "build/Debug/$APP.app"
+if running; then require_restart "$@"; fi
+TODO_DEBUG_OUTPUT="$PWD/build" ./scripts/build-debug.sh
+# 构建期间用户也可能启动日常版。
+if running; then
+    require_restart "$@"
+    osascript -e 'tell application id "com.insight.to-do-block" to quit'
+    for ((i=0; i<50; i++)); do
+        if ! running; then break; fi
+        sleep 0.2
+    done
+    if running; then
+        echo "旧实例仍在运行，请确认待办已保存并正常退出。" >&2
+        exit 1
+    fi
+fi
+exec open "build/Debug/todo block.app"

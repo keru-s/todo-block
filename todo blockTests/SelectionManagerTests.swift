@@ -30,7 +30,7 @@ final class SelectionManagerTests: XCTestCase {
     @MainActor
     func testSingleSelect() {
         let item = items[0]
-        selectionManager.handleSelect(item: item, allItems: items, shiftPressed: false)
+        selectionManager.handleSelect(item: item)
         
         XCTAssertEqual(selectionManager.selectedItemIds.count, 1)
         XCTAssertTrue(selectionManager.selectedItemIds.contains(item.id))
@@ -41,10 +41,10 @@ final class SelectionManagerTests: XCTestCase {
     @MainActor
     func testMultiSelectWithShift() {
         // Select first
-        selectionManager.handleSelect(item: items[0], allItems: items, shiftPressed: false)
+        selectionManager.handleSelect(item: items[0])
         
         // Shift select third (should select 0, 1, 2)
-        selectionManager.handleSelect(item: items[2], allItems: items, shiftPressed: true)
+        selectionManager.handleSelect(item: items[2], extendingIn: items.map(\.id))
         
         XCTAssertEqual(selectionManager.selectedItemIds.count, 3)
         XCTAssertTrue(selectionManager.selectedItemIds.contains(items[0].id))
@@ -56,10 +56,10 @@ final class SelectionManagerTests: XCTestCase {
     @MainActor
     func testReverseMultiSelect() {
         // Select third
-        selectionManager.handleSelect(item: items[2], allItems: items, shiftPressed: false)
+        selectionManager.handleSelect(item: items[2])
         
         // Shift select first (should select 0, 1, 2)
-        selectionManager.handleSelect(item: items[0], allItems: items, shiftPressed: true)
+        selectionManager.handleSelect(item: items[0], extendingIn: items.map(\.id))
         
         XCTAssertEqual(selectionManager.selectedItemIds.count, 3)
         XCTAssertTrue(selectionManager.selectedItemIds.contains(items[0].id))
@@ -69,8 +69,8 @@ final class SelectionManagerTests: XCTestCase {
 
     @MainActor
     func testLongPressDragSelectionForward() {
-        selectionManager.beginDragSelection(item: items[1], allItems: items)
-        selectionManager.updateDragSelection(to: items[4], allItems: items)
+        selectionManager.beginDragSelection(item: items[1])
+        selectionManager.updateDragSelection(to: items[4], orderedIDs: items.map(\.id))
 
         XCTAssertEqual(selectionManager.selectedItemIds.count, 4)
         XCTAssertTrue(selectionManager.selectedItemIds.contains(items[1].id))
@@ -82,8 +82,8 @@ final class SelectionManagerTests: XCTestCase {
 
     @MainActor
     func testLongPressDragSelectionBackward() {
-        selectionManager.beginDragSelection(item: items[4], allItems: items)
-        selectionManager.updateDragSelection(to: items[2], allItems: items)
+        selectionManager.beginDragSelection(item: items[4])
+        selectionManager.updateDragSelection(to: items[2], orderedIDs: items.map(\.id))
 
         XCTAssertEqual(selectionManager.selectedItemIds.count, 3)
         XCTAssertTrue(selectionManager.selectedItemIds.contains(items[2].id))
@@ -94,9 +94,9 @@ final class SelectionManagerTests: XCTestCase {
 
     @MainActor
     func testEndLongPressDragSelection() {
-        selectionManager.beginDragSelection(item: items[0], allItems: items)
+        selectionManager.beginDragSelection(item: items[0])
         selectionManager.endDragSelection()
-        selectionManager.updateDragSelection(to: items[3], allItems: items)
+        selectionManager.updateDragSelection(to: items[3], orderedIDs: items.map(\.id))
 
         XCTAssertEqual(selectionManager.selectedItemIds, Set([items[0].id]))
     }
@@ -106,9 +106,9 @@ final class SelectionManagerTests: XCTestCase {
         selectionManager.configureSelection(focusedItemId: .some(items[1].id), selectedItemIds: [items[0].id, items[1].id], lastSelectedId: .some(items[1].id), cursorPosition: 4, textSelectionLength: 2)
 
         selectionManager.captureDragSelectionBefore()
-        selectionManager.handleSelect(item: items[3], allItems: items, shiftPressed: false)
-        selectionManager.beginDragSelection(item: items[3], allItems: items)
-        selectionManager.updateDragSelection(to: items[4], allItems: items)
+        selectionManager.handleSelect(item: items[3])
+        selectionManager.beginDragSelection(item: items[3])
+        selectionManager.updateDragSelection(to: items[4], orderedIDs: items.map(\.id))
         selectionManager.cancelDragSelection()
 
         XCTAssertEqual(selectionManager.selectedItemIds, [items[0].id, items[1].id])
@@ -120,13 +120,13 @@ final class SelectionManagerTests: XCTestCase {
 
     @MainActor
     func testDiscardPreparedDragSelectionDoesNotRestoreAnOrdinaryClick() {
-        selectionManager.handleSelect(item: items[0], allItems: items, shiftPressed: false)
+        selectionManager.handleSelect(item: items[0])
         selectionManager.captureDragSelectionBefore()
-        selectionManager.handleSelect(item: items[2], allItems: items, shiftPressed: false)
+        selectionManager.handleSelect(item: items[2])
         selectionManager.discardPreparedDragSelection()
 
-        selectionManager.beginDragSelection(item: items[2], allItems: items)
-        selectionManager.updateDragSelection(to: items[3], allItems: items)
+        selectionManager.beginDragSelection(item: items[2])
+        selectionManager.updateDragSelection(to: items[3], orderedIDs: items.map(\.id))
         selectionManager.cancelDragSelection()
 
         XCTAssertEqual(selectionManager.selectedItemIds, [items[2].id])
@@ -135,7 +135,7 @@ final class SelectionManagerTests: XCTestCase {
     
     @MainActor
     func testClearSelection() {
-        selectionManager.handleSelect(item: items[0], allItems: items, shiftPressed: false)
+        selectionManager.handleSelect(item: items[0])
         selectionManager.clearSelection()
         
         // clearSelection only works if > 1 selected ?
@@ -153,8 +153,8 @@ final class SelectionManagerTests: XCTestCase {
     
     @MainActor
     func testMoveFocusDown() {
-        selectionManager.handleSelect(item: items[0], allItems: items, shiftPressed: false)
-        selectionManager.moveFocusDown(from: items[0], allItems: items)
+        selectionManager.handleSelect(item: items[0])
+        selectionManager.moveFocus(.down, from: items[0], orderedIDs: items.map(\.id))
         
         XCTAssertEqual(selectionManager.focusedItemId, items[1].id)
         XCTAssertEqual(selectionManager.selectedItemIds.first, items[1].id)
@@ -162,8 +162,8 @@ final class SelectionManagerTests: XCTestCase {
     
     @MainActor
     func testMoveFocusUp() {
-        selectionManager.handleSelect(item: items[1], allItems: items, shiftPressed: false)
-        selectionManager.moveFocusUp(from: items[1], allItems: items)
+        selectionManager.handleSelect(item: items[1])
+        selectionManager.moveFocus(.up, from: items[1], orderedIDs: items.map(\.id))
         
         XCTAssertEqual(selectionManager.focusedItemId, items[0].id)
     }
@@ -171,14 +171,14 @@ final class SelectionManagerTests: XCTestCase {
     @MainActor
     func testMoveFocusBoundaries() {
         // Up at top
-        selectionManager.handleSelect(item: items[0], allItems: items, shiftPressed: false)
-        selectionManager.moveFocusUp(from: items[0], allItems: items)
+        selectionManager.handleSelect(item: items[0])
+        selectionManager.moveFocus(.up, from: items[0], orderedIDs: items.map(\.id))
         XCTAssertEqual(selectionManager.focusedItemId, items[0].id)
 
         // Down at bottom
         let last = items.last!
-        selectionManager.handleSelect(item: last, allItems: items, shiftPressed: false)
-        selectionManager.moveFocusDown(from: last, allItems: items)
+        selectionManager.handleSelect(item: last)
+        selectionManager.moveFocus(.down, from: last, orderedIDs: items.map(\.id))
         XCTAssertEqual(selectionManager.focusedItemId, last.id)
     }
 }
@@ -193,10 +193,7 @@ final class SelectionManagerDeleteTests: XCTestCase {
     var selectionManager: SelectionManager!
 
     override func setUp() async throws {
-        let config = ModelConfiguration(isStoredInMemoryOnly: true)
-        descriptor = try ModelContainer(
-            for: TodoItem.self, DaySection.self, configurations: config
-        )
+        descriptor = try TestStore.memory()
         TodoStore.shared.reset()
         TodoStore.shared.initialize(with: descriptor.mainContext)
         selectionManager = SelectionManager()
@@ -210,7 +207,7 @@ final class SelectionManagerDeleteTests: XCTestCase {
         store.undoManager.clear()
 
         selectionManager.configureSelection(focusedItemId: .some(items[0].id), selectedItemIds: Set(items.map(\.id)), lastSelectedId: .some(items[0].id))
-        selectionManager.deleteSelectedItems(store: store) { d in store.items(for: d) }
+        selectionManager.deleteSelectedItems(store: store)
 
         XCTAssertTrue(store.canUndo, "批量删除后应可撤销")
         XCTAssertEqual(
@@ -233,7 +230,7 @@ final class SelectionManagerDeleteTests: XCTestCase {
         store.undoManager.clear()
 
         selectionManager.configureSelection(focusedItemId: .some(items[0].id), selectedItemIds: Set(items.map(\.id)), lastSelectedId: .some(items[0].id))
-        selectionManager.deleteSelectedItems(store: store) { d in store.items(for: d) }
+        selectionManager.deleteSelectedItems(store: store)
 
         XCTAssertEqual(store.items(for: day).count, 0, "前置:全部删除")
 
@@ -251,7 +248,7 @@ final class SelectionManagerDeleteTests: XCTestCase {
         store.undoManager.clear()
 
         selectionManager.configureSelection(focusedItemId: .some(items[0].id), selectedItemIds: Set(items.map(\.id)), lastSelectedId: .some(items[0].id))
-        selectionManager.deleteSelectedItems(store: store) { d in store.items(for: d) }
+        selectionManager.deleteSelectedItems(store: store)
 
         store.undo()
         XCTAssertEqual(store.items(for: day).count, 3, "前置:undo 已恢复")
@@ -272,13 +269,13 @@ final class SelectionManagerDeleteTests: XCTestCase {
 
         // Step A: 选 {i1,i2}（焦点 i1），删除后焦点应向上回退到 i0
         selectionManager.configureSelection(focusedItemId: .some(i1.id), selectedItemIds: [i1.id, i2.id], lastSelectedId: .some(i1.id))
-        selectionManager.deleteSelectedItems(store: store) { d in store.items(for: d) }
+        selectionManager.deleteSelectedItems(store: store)
         XCTAssertEqual(selectionManager.focusedItemId, i0.id, "上方有未删项，焦点向上")
         XCTAssertEqual(selectionManager.selectedItemIds, [i0.id])
 
         // Step B: 现在剩 {i0, i3}。选 i0 删除后，上方为空 → 焦点应向下回退到 i3
         selectionManager.configureSelection(focusedItemId: .some(i0.id), selectedItemIds: [i0.id], lastSelectedId: .some(i0.id))
-        selectionManager.deleteSelectedItems(store: store) { d in store.items(for: d) }
+        selectionManager.deleteSelectedItems(store: store)
         XCTAssertEqual(selectionManager.focusedItemId, i3.id, "上方无项，焦点向下")
     }
 
@@ -300,7 +297,7 @@ final class SelectionManagerDeleteTests: XCTestCase {
         )
 
         selectionManager.configureSelection(focusedItemId: .some(parent.id), selectedItemIds: [parent.id], lastSelectedId: .some(parent.id))
-        selectionManager.deleteSelectedItems(store: store) { date in store.items(for: date) }
+        selectionManager.deleteSelectedItems(store: store)
 
         XCTAssertEqual(store.items(for: day).map(\.id), [tail.id])
         XCTAssertEqual(selectionManager.focusedItemId, tail.id)
@@ -321,7 +318,7 @@ final class SelectionManagerDeleteTests: XCTestCase {
         store.undoManager.clear()
 
         selectionManager.configureSelection(focusedItemId: .some(parent.id), selectedItemIds: [parent.id], lastSelectedId: .some(parent.id))
-        selectionManager.deleteSelectedItems(store: store) { date in store.items(for: date) }
+        selectionManager.deleteSelectedItems(store: store)
 
         XCTAssertEqual(store.items(for: day).map(\.id), [tail.id])
         XCTAssertEqual(selectionManager.selectedItemIds, [tail.id])
@@ -346,7 +343,7 @@ final class SelectionManagerDeleteTests: XCTestCase {
 
         let missingId = UUID()
         selectionManager.configureSelection(focusedItemId: .some(first.id), selectedItemIds: [first.id, missingId], lastSelectedId: .some(first.id))
-        selectionManager.deleteSelectedItems(store: store) { date in store.items(for: date) }
+        selectionManager.deleteSelectedItems(store: store)
 
         XCTAssertEqual(store.items(for: day).map(\.id), [first.id, second.id])
         XCTAssertEqual(selectionManager.selectedItemIds, [first.id, missingId])
@@ -362,7 +359,7 @@ final class SelectionManagerDeleteTests: XCTestCase {
 
         selectionManager = SelectionManager(historyContext: .mainWindow)
         selectionManager.configureSelection(focusedItemId: .some(first.id), selectedItemIds: [first.id, second.id], lastSelectedId: .some(first.id))
-        selectionManager.deleteSelectedItems(store: store) { date in store.items(for: date) }
+        selectionManager.deleteSelectedItems(store: store)
 
         let replacement = SelectionManager(historyContext: .mainWindow)
         replacement.activateHistoryContext()
@@ -383,7 +380,7 @@ final class SelectionManagerDeleteTests: XCTestCase {
         let i2 = store.createItem(title: "2", dayDate: day)
 
         selectionManager.configureSelection(focusedItemId: .some(i1.id), selectedItemIds: [i1.id, i2.id], lastSelectedId: .some(i1.id))
-        selectionManager.deleteSelectedItems(store: store) { d in store.items(for: d) }
+        selectionManager.deleteSelectedItems(store: store)
 
         XCTAssertEqual(selectionManager.focusedItemId, i0.id, "焦点回退到上方保留项")
         XCTAssertFalse(
@@ -400,7 +397,7 @@ final class SelectionManagerDeleteTests: XCTestCase {
         let i1 = store.createItem(title: "", dayDate: day)
 
         selectionManager.configureSelection(focusedItemId: .some(i1.id), selectedItemIds: [i1.id], lastSelectedId: .some(i1.id))
-        selectionManager.deleteSelectedItems(store: store) { d in store.items(for: d) }
+        selectionManager.deleteSelectedItems(store: store)
 
         XCTAssertEqual(selectionManager.focusedItemId, i0.id, "焦点回退到上方保留项")
         XCTAssertTrue(selectionManager.focusesText, "单条删除后应保持文字焦点")

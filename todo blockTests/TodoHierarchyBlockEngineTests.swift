@@ -1,6 +1,7 @@
 import XCTest
 @testable import todo_block
 
+@MainActor
 final class TodoHierarchyBlockEngineTests: XCTestCase {
     func testBlockStartingAtNestedItemContainsAllConsecutiveDescendants() throws {
         let items = [
@@ -51,7 +52,9 @@ final class TodoHierarchyBlockEngineTests: XCTestCase {
             TodoItem(title: "child", indentLevel: 3),
         ]
 
-        let blocks = TodoHierarchyBlockEngine.topLevelBlocks(in: items)
+        let blocks = TodoHierarchyBlockEngine.selectedBlocks(
+            rootedAt: Set(items.map(\.id)), rows: items.map { ($0.id, $0.indentLevel) }
+        ).blocks
 
         XCTAssertEqual(blocks.map(\.range), [0..<2, 2..<4])
         XCTAssertEqual(blocks.map(\.itemIds), [
@@ -72,7 +75,10 @@ final class TodoHierarchyBlockEngineTests: XCTestCase {
         )
 
         XCTAssertEqual(
-            TodoHierarchyBlockEngine.precedingBlockStart(before: current, in: items),
+            TodoParentChildGroupMoveModule.stepInsertionIndex(
+                direction: .up, movingRange: current.range,
+                indentLevels: TodoHierarchyBlockEngine.normalizedIndentLevels(in: items), hidden: []
+            ),
             0
         )
     }
@@ -89,7 +95,10 @@ final class TodoHierarchyBlockEngineTests: XCTestCase {
         )
 
         XCTAssertEqual(
-            TodoHierarchyBlockEngine.followingInsertionIndex(after: moving, in: items),
+            TodoParentChildGroupMoveModule.stepInsertionIndex(
+                direction: .down, movingRange: moving.range,
+                indentLevels: TodoHierarchyBlockEngine.normalizedIndentLevels(in: items), hidden: []
+            ),
             3
         )
     }
@@ -109,5 +118,13 @@ final class TodoHierarchyBlockEngineTests: XCTestCase {
             ),
             items[0...2].map(\.id)
         )
+    }
+}
+
+@MainActor
+extension TodoHierarchyBlockEngine {
+    static func block(startingAt index: Int, in items: [TodoItem]) -> TodoHierarchyBlock? {
+        guard items.indices.contains(index) else { return nil }
+        return selectedBlocks(rootedAt: [items[index].id], rows: items.map { ($0.id, $0.indentLevel) }).blocks.first
     }
 }

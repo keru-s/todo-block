@@ -97,7 +97,7 @@ ToDo Block 是一款原生 macOS 待办应用。像写提纲一样拆分任务�
 
 「文件 → 导出备份…」把待办和日期分组保存为 JSON 文件。换一台 Mac 时，选择「文件 → 导入备份…」，先看预览，再确认合并。备份里没有的本地待办会保留。
 
-左侧摘要统计待办和日期分组。右侧并排比较本地与备份，**「采用」** 标出合并后会保留的版本。图中「核对第二批冲印样张」采用较新的备份，「确认开幕时间」保留较新的本地内容。两边更新时间相同但内容不同时，保留本地。
+左侧摘要统计待办和日期分组。合并后将清理的空日期分组会单独列出。右侧并排比较本地与备份，**「采用」** 标出合并后会保留的版本。图中「核对第二批冲印样张」采用较新的备份，「确认开幕时间」保留较新的本地内容。两边更新时间相同但内容不同时，保留本地。
 
 <img src="docs/images/backup-preview.png" width="800" alt="导入备份预览。新增、更新和保留本地各 1 条，26 条无变化。两组标题对比中，一组采用备份，一组采用本地。">
 
@@ -116,25 +116,11 @@ ToDo Block 是一款原生 macOS 待办应用。像写提纲一样拆分任务�
 open "todo block.xcodeproj"
 ```
 
-### 从键盘输入到本地保存
+### 测试和分发
 
-1. **输入**　SwiftUI 负责主窗口、导航和菜单栏。日程、长期和弹窗共用 [AppKit 编辑器](todo%20block/Views/AppKitEditor/)。输入法组词时，编辑器把回车留给输入法确认候选词。
-2. **命令**　[活动列表协调器](todo%20block/Services/ActiveListCommandCoordinator.swift)将应用菜单命令交给当前列表。[列表操作模块](todo%20block/Services/TodoListActionModule.swift)统一判断操作能否执行，工具栏也复用这套逻辑。
-3. **移动与撤销**　[父子组移动](todo%20block/Services/TodoParentChildGroupMoveModule.swift)计算整组的目标位置。[撤销管理器](todo%20block/Services/TodoUndoManager.swift)将关联变化记为一次操作，跨月移动后也能整组撤回。
-4. **持久化**　主窗口和弹窗共用 [TodoStore](todo%20block/Services/TodoStore.swift) 和本地 SwiftData 容器。[保存流程](todo%20block/Services/TodoStore%2BPersistence.swift)会合并短时间内的写入，失败时保留当前编辑、提示用户并重试。
+`./run.sh --check` 运行后台测试并构建签名 Debug 版和界面样例，不打开窗口。只跑后台测试用 `./scripts/test.sh`。无参数运行 `./run.sh` 会启动日常版，已有实例时需明确指定 `--restart` 才会请求退出。手动查看拖放或输入法组词时，`./scripts/ui-harness/run.sh` 会打开独立的样例窗口。用 `TODO_DEV_TEAM` 指定签名团队，加 `--build-only` 可只构建样例。
 
-### 用样例验证改动
-
-在仓库根目录运行。需要指定签名团队时，先设置环境变量 `TODO_DEV_TEAM`。
-
-```bash
-./scripts/run-unit-tests.sh
-./scripts/ui-harness/run.sh
-```
-
-第一条命令在后台用内存库运行单测，部分用例会改写剪贴板。第二条打开[独立界面样例](scripts/ui-harness/README.md)，可反复验证拖放、缩进、跨日、中文组词、保存失败和导入预览。重启样例即可重置待办。
-
-[构建与验证约定](AGENTS.md) · [架构说明](docs/agents/architecture.md) · [领域术语](CONTEXT.md) · [打包与分发](PACKAGING.md) · [发布工作流](.github/workflows/objective-c-xcode.yml)
+[Build and Release](.github/workflows/objective-c-xcode.yml) 在独立的 Mac 上为 PR 运行桌面测试。试用安装包时，可从分支手动运行该工作流，下载对应芯片的 DMG。分支构建不会发布版本。
 
 ## 许可证
 

@@ -1,47 +1,36 @@
-//
-//  TodoEditorSectionView.swift
-//  todo block
-//
-
 import AppKit
 import SwiftUI
 
-@MainActor
-final class TodoEditorSectionView: NSView {
+@MainActor final class TodoEditorSectionView: NSView {
+    private let rows = EditorRows()
     private let stackView = NSStackView()
+    var orderedRows: [TodoEditorRowView] { rows.ordered }
     private let header = TodoEditorSectionHeader()
     private var titleButton: NSButton { header.titleButton }
     private let emptyButton = NSButton(title: "添加待办", target: nil, action: nil)
-
     private var editorEntry: TodoEditorEntry
     private var snapshot: TodoEditorSectionSnapshot?
-    private var rowViewsById: [UUID: TodoEditorRowView] = [:]
-    private var rowWidthConstraintsById: [UUID: NSLayoutConstraint] = [:]
+    private var lastAccess: TodoEditorAccess?
+    private var rowViewsById: [UUID: TodoEditorRowView] { rows.views }
     private var popover: NSPopover?
-    var showsSeparator = false {
-        didSet {
-            if oldValue != showsSeparator { needsDisplay = true }
-        }
-    }
+    var showsSeparator = false { didSet { if oldValue != showsSeparator { needsDisplay = true } } }
 
-    /// 控制器直接为每个行视图接入原生识别回调；分区本身不再转发动作。
-    var configureRow: ((TodoEditorRowView) -> Void)?
+    private let configureRow: ((TodoEditorRowView) -> Void)?
 
-    init(snapshot: TodoEditorSectionSnapshot, editorEntry: TodoEditorEntry) {
+    init(
+        snapshot: TodoEditorSectionSnapshot, editorEntry: TodoEditorEntry, referenceDay: Date = .now,
+        configureRow: ((TodoEditorRowView) -> Void)? = nil
+    ) {
+        self.configureRow = configureRow
         self.editorEntry = editorEntry
         super.init(frame: .zero)
         configureViewHierarchy()
-        apply(snapshot: snapshot)
+        apply(snapshot: snapshot, referenceDay: referenceDay)
     }
 
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        nil
-    }
+    @available(*, unavailable) required init?(coder: NSCoder) { nil }
 
-    override func mouseDown(with event: NSEvent) {
-        editorEntry.clearSelection()
-    }
+    override func mouseDown(with event: NSEvent) { editorEntry.clearSelection() }
 
     override func draw(_ dirtyRect: NSRect) {
         if showsSeparator {
@@ -84,9 +73,7 @@ final class TodoEditorSectionView: NSView {
 
     func bind(editorEntry: TodoEditorEntry) {
         self.editorEntry = editorEntry
-        for rowView in rowViewsById.values {
-            rowView.bind(editorEntry: editorEntry)
-        }
+        for rowView in rowViewsById.values { rowView.bind(editorEntry: editorEntry) }
     }
 
     func refreshDateHeading(referenceDay: Date) {
@@ -95,54 +82,47 @@ final class TodoEditorSectionView: NSView {
     }
 
     func apply(snapshot: TodoEditorSectionSnapshot, referenceDay: Date = .now) {
+        let previous = self.snapshot
         self.snapshot = snapshot
-
-        titleButton.isEnabled = snapshot.editableDate != nil
-            && editorEntry.access.isEditable && !snapshot.allItems.isEmpty
-        header.apply(snapshot, referenceDay: referenceDay)
-        titleButton.toolTip = if !editorEntry.access.isEditable {
-            "只读列表"
-        } else if snapshot.editableDate != nil && snapshot.allItems.isEmpty {
-            "添加待办后即可更改日期"
-        } else {
-            nil
-        }
-
-        if snapshot.items.isEmpty {
-            removeRows(except: [])
-            if snapshot.allowsAdding && snapshot.allItems.isEmpty {
-                emptyButton.isEnabled = editorEntry.access.isEditable
-                emptyButton.toolTip = editorEntry.access.isEditable ? nil : "只读列表"
-                moveArrangedSubview(emptyButton, to: 1)
-            } else {
-                removeArrangedSubviewIfNeeded(emptyButton, removeFromSuperview: true)
-            }
+        if previous == snapshot && lastAccess == editorEntry.access {
+            refreshDateHeading(referenceDay: referenceDay)
             return
         }
+        lastAccess = editorEntry.access
 
-        removeArrangedSubviewIfNeeded(emptyButton, removeFromSuperview: true)
-        let nextIds = Set(snapshot.items.map(\.id))
-        removeRows(except: nextIds)
+        titleButton.isEnabled = snapshot.editableDate != nil && editorEntry.access.isEditable && !snapshot.allItems.isEmpty
+        header.apply(snapshot, referenceDay: referenceDay)
+        titleButton.toolTip =
+            if !editorEntry.access.isEditable { "只读列表" } else if snapshot.editableDate != nil && snapshot.allItems.isEmpty {
+                "添加待办后即可更改日期"
+            } else { nil }
 
-        var nextRowsById: [UUID: TodoEditorRowView] = [:]
-        for (offset, item) in snapshot.items.enumerated() {
-            let existingRowView = rowViewsById[item.id]
-            let rowView = existingRowView
-                ?? TodoEditorRowView(snapshot: item, editorEntry: self.editorEntry)
-            configureRow?(rowView)
-            rowView.apply(
-                snapshot: item,
-                isUrgent: snapshot.destination == .longTerm(isUrgent: true)
-            )
-            moveArrangedSubview(rowView, to: offset + 1)
-            if rowWidthConstraintsById[item.id] == nil {
-                let constraint = rowView.widthAnchor.constraint(equalTo: stackView.widthAnchor)
-                constraint.isActive = true
-                rowWidthConstraintsById[item.id] = constraint
-            }
-            nextRowsById[item.id] = rowView
+        if snapshot.allowsAdding && snapshot.allItems.isEmpty {
+            emptyButton.isEnabled = editorEntry.access.isEditable
+            emptyButton.toolTip = editorEntry.access.isEditable ? nil : "只读列表"
+            if emptyButton.superview == nil { stackView.addArrangedSubview(emptyButton) }
+        } else if emptyButton.superview != nil {
+            stackView.removeArrangedSubview(emptyButton)
+            emptyButton.removeFromSuperview()
         }
-        rowViewsById = nextRowsById
+
+        let urgent = snapshot.destination == .longTerm(isUrgent: true)
+        if !snapshot.items.isEmpty && rows.superview == nil {
+            stackView.addArrangedSubview(rows)
+            rows.widthAnchor.constraint(equalTo: stackView.widthAnchor).isActive = true
+        } else if snapshot.items.isEmpty && rows.superview != nil {
+            stackView.removeArrangedSubview(rows)
+            rows.removeFromSuperview()
+        }
+        rows.update(snapshot.items) { old, item in
+            if let old {
+                old.apply(snapshot: item, isUrgent: urgent)
+                return old
+            }
+            let row = TodoEditorRowView(snapshot: item, editorEntry: editorEntry, isUrgent: urgent)
+            configureRow?(row)
+            return row
+        }
     }
 
     func itemFrames(in targetView: NSView) -> [UUID: CGRect] {
@@ -156,13 +136,9 @@ final class TodoEditorSectionView: NSView {
         return frame.contains(pointInDocument)
     }
 
-    func contentLeadingX(in documentView: NSView) -> CGFloat {
-        stackView.convert(stackView.bounds, to: documentView).minX
-    }
+    func contentLeadingX(in documentView: NSView) -> CGFloat { stackView.convert(stackView.bounds, to: documentView).minX }
 
-    func indicatorLeadingX(in documentView: NSView) -> CGFloat {
-        contentLeadingX(in: documentView)
-    }
+    func indicatorLeadingX(in documentView: NSView) -> CGFloat { contentLeadingX(in: documentView) }
 
     func nearestItemId(at pointInDocument: CGPoint, documentView: NSView) -> UUID? {
         guard rowViewsById.isEmpty == false else { return nil }
@@ -170,29 +146,18 @@ final class TodoEditorSectionView: NSView {
         var best: (id: UUID, distance: CGFloat)?
         for (id, rowView) in rowViewsById {
             let frame = rowView.convert(rowView.bounds, to: documentView)
-            if frame.minY <= pointInDocument.y && pointInDocument.y <= frame.maxY {
-                return id
-            }
+            if frame.minY <= pointInDocument.y && pointInDocument.y <= frame.maxY { return id }
 
-            let distance = pointInDocument.y < frame.minY
-                ? frame.minY - pointInDocument.y
-                : pointInDocument.y - frame.maxY
-            if best == nil || distance < best!.distance {
-                best = (id, distance)
-            }
+            let distance = pointInDocument.y < frame.minY ? frame.minY - pointInDocument.y : pointInDocument.y - frame.maxY
+            if best == nil || distance < best!.distance { best = (id, distance) }
         }
 
         return best?.id
     }
 
-    func resetDragHandleStates() {
-        for rowView in rowViewsById.values {
-            rowView.resetDragHandleState()
-        }
-    }
+    func resetDragHandleStates() { for rowView in rowViewsById.values { rowView.resetDragHandleState() } }
 
-    @discardableResult
-    func scrollItemToVisible(_ itemId: UUID) -> Bool {
+    @discardableResult func scrollItemToVisible(_ itemId: UUID) -> Bool {
         guard let rowView = rowViewsById[itemId] else { return false }
         rowView.scrollToVisible(rowView.bounds.insetBy(dx: 0, dy: -8))
         return true
@@ -204,29 +169,25 @@ final class TodoEditorSectionView: NSView {
     }
 
     @objc private func showDatePicker() {
-        guard editorEntry.access.isEditable,
-              let snapshot,
-              !snapshot.allItems.isEmpty,
-              let editableDate = snapshot.editableDate
+        guard editorEntry.access.isEditable, let snapshot, !snapshot.allItems.isEmpty, let editableDate = snapshot.editableDate
         else { return }
         guard editorEntry.claimCurrentList() else { return }
 
         closeDatePicker()
         let sectionId = snapshot.id
-        let controller = NSHostingController(rootView: TodoEditorDatePicker(
-            date: editableDate,
-            canConfirm: { [weak self] date in
-                guard let self, self.snapshot?.id == sectionId else { return false }
-                return self.editorEntry.canChangeSectionDate(editableDate, date)
-            },
-            onCancel: { [weak self] in self?.closeDatePicker() },
-            onConfirm: { [weak self] date in
-                guard let self else { return }
-                self.closeDatePicker()
-                guard self.snapshot?.id == sectionId else { return }
-                self.editorEntry.sectionDateChanged(sectionId, date)
-            }
-        ))
+        let controller = NSHostingController(
+            rootView: TodoEditorDatePicker(
+                date: editableDate,
+                canConfirm: { [weak self] date in
+                    guard let self, self.snapshot?.id == sectionId else { return false }
+                    return self.editorEntry.canChangeSectionDate(editableDate, date)
+                }, onCancel: { [weak self] in self?.closeDatePicker() },
+                onConfirm: { [weak self] date in
+                    guard let self else { return }
+                    self.closeDatePicker()
+                    guard self.snapshot?.id == sectionId else { return }
+                    self.editorEntry.sectionDateChanged(sectionId, date)
+                }))
 
         let popover = NSPopover()
         popover.behavior = .transient
@@ -241,30 +202,71 @@ final class TodoEditorSectionView: NSView {
         popover?.close()
         popover = nil
     }
+}
 
-    private func moveArrangedSubview(_ subview: NSView, to index: Int) {
-        if let currentIndex = stackView.arrangedSubviews.firstIndex(of: subview) {
-            guard currentIndex != index else { return }
-            stackView.removeArrangedSubview(subview)
+@MainActor final class EditorRows: NSView {
+    private(set) var ordered = [TodoEditorRowView]()
+    private(set) var views = [UUID: TodoEditorRowView]()
+    override var isFlipped: Bool { true }
+
+    func update(_ items: [TodoEditorItemSnapshot], render: (TodoEditorRowView?, TodoEditorItemSnapshot) -> TodoEditorRowView) {
+        let next = items.map { render(views[$0.id], $0) }
+        guard !next.elementsEqual(ordered, by: { $0 === $1 }) else { return }
+        if next.count != ordered.count || items.contains(where: { views[$0.id] == nil }) {
+            views = Dictionary(uniqueKeysWithValues: zip(items.map(\.id), next))
+            invalidateIntrinsicContentSize()
         }
-        stackView.insertArrangedSubview(subview, at: min(index, stackView.arrangedSubviews.count))
+        ordered = next
+        subviews = next
+        needsLayout = true
     }
 
-    private func removeRows(except keptIds: Set<UUID>) {
-        for (id, rowView) in rowViewsById where keptIds.contains(id) == false {
-            removeArrangedSubviewIfNeeded(rowView, removeFromSuperview: true)
-            rowWidthConstraintsById[id]?.isActive = false
-            rowWidthConstraintsById[id] = nil
-        }
-        rowViewsById = rowViewsById.filter { keptIds.contains($0.key) }
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: NSView.noIntrinsicMetric, height: ordered.reduce(0) { $0 + $1.intrinsicContentSize.height })
     }
 
-    private func removeArrangedSubviewIfNeeded(_ subview: NSView, removeFromSuperview: Bool) {
-        if stackView.arrangedSubviews.contains(subview) {
-            stackView.removeArrangedSubview(subview)
+    override func layout() {
+        super.layout()
+        var y: CGFloat = 0
+        for row in ordered {
+            let height = row.intrinsicContentSize.height
+            row.frame = NSRect(x: 0, y: y, width: bounds.width, height: height)
+            y += height
         }
-        if removeFromSuperview {
-            subview.removeFromSuperview()
+    }
+}
+
+@MainActor final class EditorStack<View: NSView> {
+    let stack = NSStackView()
+    private(set) var views: [UUID: View] = [:]
+    private var order: [UUID] = []
+
+    func update<Item: Identifiable>(_ items: [Item], start: Int = 0, render: (View?, Item, Int) -> View) where Item.ID == UUID {
+        let ids = items.map(\.id)
+        var insertions = Set<Int>()
+        if ids != order {
+            let changes = ids.difference(from: order)
+            let kept = Set(ids)
+            for change in changes {
+                switch change {
+                case let .remove(_, id, _):
+                    guard let view = views[id] else { continue }
+                    stack.removeArrangedSubview(view)
+                    if !kept.contains(id) { views.removeValue(forKey: id)?.removeFromSuperview() }
+                case let .insert(index, _, _): insertions.insert(index)
+                }
+            }
+            order = ids
+        }
+        for (i, item) in items.enumerated() {
+            let existing = views[item.id]
+            let view = render(existing, item, i)
+            guard insertions.contains(i) else { continue }
+            stack.insertArrangedSubview(view, at: i + start)
+            if existing == nil {
+                views[item.id] = view
+                view.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+            }
         }
     }
 }

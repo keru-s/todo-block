@@ -1,8 +1,3 @@
-//
-//  TodoDesignTokens.swift
-//  todo block
-//
-
 import AppKit
 import SwiftUI
 
@@ -26,35 +21,31 @@ enum TodoDesignTokens {
     private static func adaptive(_ light: Int, _ dark: Int, contrast: NSColor? = nil) -> NSColor {
         func color(_ rgb: Int) -> NSColor {
             NSColor(
-                srgbRed: CGFloat(rgb >> 16) / 255,
-                green: CGFloat(rgb >> 8 & 255) / 255,
-                blue: CGFloat(rgb & 255) / 255,
-                alpha: 1
-            )
+                srgbRed: CGFloat(rgb >> 16) / 255, green: CGFloat(rgb >> 8 & 255) / 255, blue: CGFloat(rgb & 255) / 255, alpha: 1)
         }
 
         let day = color(light)
         let night = color(dark)
         return NSColor(name: nil) { appearance in
-            switch appearance.bestMatch(from: [
+            let name = appearance.bestMatch(from: [
                 .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua, .aqua, .darkAqua
-            ]) {
-            case .accessibilityHighContrastAqua: contrast ?? day
-            case .accessibilityHighContrastDarkAqua: contrast ?? night
-            case .darkAqua: night
-            default: day
-            }
+            ])
+            return resolve(name, day: day, night: night, contrast: contrast)
+        }
+    }
+
+    static func resolve(_ name: NSAppearance.Name?, day: NSColor, night: NSColor, contrast: NSColor?) -> NSColor {
+        switch name {
+        case .accessibilityHighContrastAqua: contrast ?? day
+        case .accessibilityHighContrastDarkAqua: contrast ?? night
+        case .darkAqua: night
+        default: day
         }
     }
 }
 
 extension ToolbarContent {
-    @ToolbarContentBuilder
-    func withoutToolbarGlass() -> some ToolbarContent {
-        if #available(macOS 26.0, *) {
-            sharedBackgroundVisibility(.hidden)
-        } else {
-            self
-        }
+    @ToolbarContentBuilder func withoutToolbarGlass() -> some ToolbarContent {
+        if #available(macOS 26.0, *) { sharedBackgroundVisibility(.hidden) } else { self }
     }
 }

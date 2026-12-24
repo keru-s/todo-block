@@ -1,8 +1,3 @@
-//
-//  TodoEditorEntry.swift
-//  todo block
-//
-
 import AppKit
 import CoreGraphics
 import Foundation
@@ -14,146 +9,80 @@ extension NSEvent {
     }
 }
 
-/// 编辑器表面的访问权限。
 enum TodoEditorAccess: Equatable {
-    case editable
-    case readOnly
+    case editable, readOnly
 
-    var isEditable: Bool {
-        self == .editable
-    }
+    var isEditable: Bool { self == .editable }
 }
 
-/// 光标位置感知的 Enter 行为分档。
 enum EnterAction {
-    case insertSiblingAbove
-    case insertSiblingBelow
-    case insertSiblingBelowAfterTextReplacement(
-        beforeTitle: String,
-        newCurrentTitle: String,
-        beforeSelection: TodoTextSelection
-    )
+    case insertSiblingAbove, insertSiblingBelow
+    case insertSiblingBelowAfterTextReplacement(beforeTitle: String, newCurrentTitle: String, beforeSelection: TodoTextSelection)
     case splitIntoChild(newCurrentTitle: String, childTitle: String)
 }
 
-enum TodoEditorFocusMoveDirection {
-    case up
-    case down
-}
-
-/// 待办编辑器唯一的动作入口。
-///
-/// 这个入口同时表达编辑器权限、原生识别结果和连续编辑区过程。视图只把
-/// 识别到的事实交给入口；列表参与、用户状态和操作单元仍由列表动作模块
-/// 及其已有规则负责。所有闭包都是显式接线，编辑器不会依赖默认空动作。
 struct TodoEditorEntry {
-    let access: TodoEditorAccess
+    struct Actions {
+        let claimCurrentList: () -> Bool
+        let titleChanged: (UUID, TodoTextEditEvent) -> Void
+        let textSelectionChanged: (UUID, TodoTextSelection) -> Void
+        let inputSessionEnded: () -> Void
+        let selectItem: (UUID, Bool, Int?) -> Void
+        let clearSelection: () -> Void
+        let captureDragSelectionBefore: () -> Void
+        let discardPreparedDragSelection: () -> Void
+        let beginDragSelection: (UUID, Int?) -> Bool
+        let updateDragSelection: (UUID) -> Void
+        let endDragSelection: () -> Void
+        let cancelDragSelection: () -> Void
+        let hasMultipleSelection: () -> Bool
+        let addItem: (TodoDropDestination) -> Void
+        let enterPressed: (UUID, EnterAction) -> Bool
+        let deletePressed: (UUID, TodoTextSelection) -> Bool
+        let prepareItemDrag: (UUID) -> Bool
+        let dropLayout: (UUID, TodoDropDestination) -> TodoGroupDropLayout?
+        let reportDropRejection: (TodoListActionRejection) -> Void
+        let toggleCompleted: (UUID) -> Void
+        let indent: (UUID) -> Void
+        let outdent: (UUID) -> Void
+        let moveFocus: (UUID, VerticalMoveDirection, Int, CGFloat?) -> Void
+        let moveItemByKeyboard: (UUID, TodoParentChildGroupMoveDirection) -> Void
+        let moveDraggedItem: (UUID, TodoDropDestination, Int, Int) -> Void
+        let moveDraggedItemToSidebar: (UUID, SidebarDestination) -> Void
+        let sectionDateChanged: (UUID, Date) -> Void
+        let canChangeSectionDate: (Date, Date) -> Bool
+    }
 
-    private let claimCurrentListAction: () -> Bool
-    private let titleChangedAction: (UUID, TodoTextEditEvent) -> Void
-    private let textSelectionChangedAction: (UUID, TodoTextSelection) -> Void
-    private let inputSessionEndedAction: () -> Void
-    private let selectItemAction: (UUID, Bool, Int?) -> Void
-    private let clearSelectionAction: () -> Void
-    private let captureDragSelectionBeforeAction: () -> Void
-    private let discardPreparedDragSelectionAction: () -> Void
-    private let beginDragSelectionAction: (UUID, Int?) -> Bool
-    private let updateDragSelectionAction: (UUID) -> Void
-    private let endDragSelectionAction: () -> Void
-    private let cancelDragSelectionAction: () -> Void
-    private let hasMultipleSelectionAction: () -> Bool
-    private let addItemAction: (TodoDropDestination) -> Void
-    private let enterPressedAction: (UUID, EnterAction) -> Bool
-    private let deletePressedAction: (UUID, TodoTextSelection) -> Bool
-    private let prepareItemDragAction: (UUID) -> Bool
-    private let dropLayoutAction: (UUID, TodoDropDestination) -> TodoGroupDropLayout?
-    private let reportDropRejectionAction: (TodoListActionRejection) -> Void
-    private let toggleCompletedAction: (UUID) -> Void
-    private let indentAction: (UUID) -> Void
-    private let outdentAction: (UUID) -> Void
-    private let moveFocusAction: (UUID, TodoEditorFocusMoveDirection, Int, CGFloat?) -> Void
-    private let moveItemByKeyboardAction: (UUID, TodoParentChildGroupMoveDirection) -> Void
-    private let moveDraggedItemAction: (UUID, TodoDropDestination, Int, Int) -> Void
-    private let moveDraggedItemToSidebarAction: (UUID, SidebarDestination) -> Void
-    private let sectionDateChangedAction: (UUID, Date) -> Void
-    let canChangeSectionDate: (Date, Date) -> Bool
+    private final class Binding {
+        let actions: Actions
+        init(_ actions: Actions) { self.actions = actions }
+    }
+    private let binding: Binding?
+    private var actions: Actions? { binding?.actions }
+    private var input: Actions? { allowsInput() ? actions : nil }
+    private var available: Actions? { allowsAction() ? actions : nil }
+
+    private func explicitActions() -> Actions? {
+        guard let available else { return nil }
+        beforeExplicitAction()
+        return available
+    }
+    var access: TodoEditorAccess { binding == nil ? .readOnly : .editable }
+    static let readOnly = TodoEditorEntry(nil)
+
+    init(_ actions: Actions?) { binding = actions.map(Binding.init) }
+
+    func canChangeSectionDate(_ source: Date, _ target: Date) -> Bool { available?.canChangeSectionDate(source, target) ?? false }
+
     private var beforeExplicitAction: () -> Void = {}
     private var allowsAction: () -> Bool = { true }
     private var allowsInput: () -> Bool = { true }
 
-    /// 复制出来的旧入口也必须复核当前资格；输入收尾有独立的受控通道。
-    func validating(
-        actions: @escaping () -> Bool,
-        input: @escaping () -> Bool
-    ) -> TodoEditorEntry {
+    func validating(actions: @escaping () -> Bool, input: @escaping () -> Bool) -> TodoEditorEntry {
         var copy = self
         copy.allowsAction = actions
         copy.allowsInput = input
         return copy
-    }
-
-    init(
-        access: TodoEditorAccess,
-        claimCurrentList: @escaping () -> Bool,
-        titleChanged: @escaping (UUID, TodoTextEditEvent) -> Void,
-        textSelectionChanged: @escaping (UUID, TodoTextSelection) -> Void,
-        inputSessionEnded: @escaping () -> Void,
-        selectItem: @escaping (UUID, Bool, Int?) -> Void,
-        clearSelection: @escaping () -> Void,
-        captureDragSelectionBefore: @escaping () -> Void,
-        discardPreparedDragSelection: @escaping () -> Void,
-        beginDragSelection: @escaping (UUID, Int?) -> Bool,
-        updateDragSelection: @escaping (UUID) -> Void,
-        endDragSelection: @escaping () -> Void,
-        cancelDragSelection: @escaping () -> Void,
-        hasMultipleSelection: @escaping () -> Bool,
-        addItem: @escaping (TodoDropDestination) -> Void,
-        enterPressed: @escaping (UUID, EnterAction) -> Bool,
-        deletePressed: @escaping (UUID, TodoTextSelection) -> Bool,
-        prepareItemDrag: @escaping (UUID) -> Bool,
-        dropLayout: @escaping (UUID, TodoDropDestination) -> TodoGroupDropLayout?,
-        reportDropRejection: @escaping (TodoListActionRejection) -> Void,
-        toggleCompleted: @escaping (UUID) -> Void,
-        indent: @escaping (UUID) -> Void,
-        outdent: @escaping (UUID) -> Void,
-        moveFocus: @escaping (UUID, TodoEditorFocusMoveDirection, Int, CGFloat?) -> Void,
-        moveItemByKeyboard: @escaping (UUID, TodoParentChildGroupMoveDirection) -> Void,
-        moveDraggedItem: @escaping (UUID, TodoDropDestination, Int, Int) -> Void,
-        moveDraggedItemToSidebar: @escaping (UUID, SidebarDestination) -> Void,
-        sectionDateChanged: @escaping (UUID, Date) -> Void,
-        canChangeSectionDate: @escaping (Date, Date) -> Bool = { _, _ in false },
-        beforeExplicitAction: @escaping () -> Void = {}
-    ) {
-        self.access = access
-        self.claimCurrentListAction = claimCurrentList
-        self.titleChangedAction = titleChanged
-        self.textSelectionChangedAction = textSelectionChanged
-        self.inputSessionEndedAction = inputSessionEnded
-        self.selectItemAction = selectItem
-        self.clearSelectionAction = clearSelection
-        self.captureDragSelectionBeforeAction = captureDragSelectionBefore
-        self.discardPreparedDragSelectionAction = discardPreparedDragSelection
-        self.beginDragSelectionAction = beginDragSelection
-        self.updateDragSelectionAction = updateDragSelection
-        self.endDragSelectionAction = endDragSelection
-        self.cancelDragSelectionAction = cancelDragSelection
-        self.hasMultipleSelectionAction = hasMultipleSelection
-        self.addItemAction = addItem
-        self.enterPressedAction = enterPressed
-        self.deletePressedAction = deletePressed
-        self.prepareItemDragAction = prepareItemDrag
-        self.dropLayoutAction = dropLayout
-        self.reportDropRejectionAction = reportDropRejection
-        self.toggleCompletedAction = toggleCompleted
-        self.indentAction = indent
-        self.outdentAction = outdent
-        self.moveFocusAction = moveFocus
-        self.moveItemByKeyboardAction = moveItemByKeyboard
-        self.moveDraggedItemAction = moveDraggedItem
-        self.moveDraggedItemToSidebarAction = moveDraggedItemToSidebar
-        self.sectionDateChangedAction = sectionDateChanged
-        self.canChangeSectionDate = canChangeSectionDate
-        self.beforeExplicitAction = beforeExplicitAction
     }
 
     func withBeforeExplicitAction(_ action: @escaping () -> Void) -> TodoEditorEntry {
@@ -162,282 +91,85 @@ struct TodoEditorEntry {
         return copy
     }
 
-    /// 只读入口显式拒绝所有编辑器动作；视图同时关闭编辑控件。
-    static let readOnly = TodoEditorEntry(
-        access: .readOnly,
-        claimCurrentList: { false },
-        titleChanged: { _, _ in },
-        textSelectionChanged: { _, _ in },
-        inputSessionEnded: {},
-        selectItem: { _, _, _ in },
-        clearSelection: {},
-        captureDragSelectionBefore: {},
-        discardPreparedDragSelection: {},
-        beginDragSelection: { _, _ in false },
-        updateDragSelection: { _ in },
-        endDragSelection: {},
-        cancelDragSelection: {},
-        hasMultipleSelection: { false },
-        addItem: { _ in },
-        enterPressed: { _, _ in false },
-        deletePressed: { _, _ in false },
-        prepareItemDrag: { _ in false },
-        dropLayout: { _, _ in nil },
-        reportDropRejection: { _ in },
-        toggleCompleted: { _ in },
-        indent: { _ in },
-        outdent: { _ in },
-        moveFocus: { _, _, _, _ in },
-        moveItemByKeyboard: { _, _ in },
-        moveDraggedItem: { _, _, _, _ in },
-        moveDraggedItemToSidebar: { _, _ in },
-        sectionDateChanged: { _, _ in }
-    )
+    @discardableResult func claimCurrentList() -> Bool { available?.claimCurrentList() ?? false }
 
-    @discardableResult
-    func claimCurrentList() -> Bool {
-        guard access.isEditable, allowsAction() else { return false }
-        return claimCurrentListAction()
+    func titleChanged(_ itemId: UUID, _ event: TodoTextEditEvent) { input?.titleChanged(itemId, event) }
+
+    func textSelectionChanged(_ itemId: UUID, _ selection: TodoTextSelection) { input?.textSelectionChanged(itemId, selection) }
+
+    func inputSessionEnded() { input?.inputSessionEnded() }
+
+    func selectItem(_ itemId: UUID, shiftPressed: Bool, cursorPosition: Int?) {
+        explicitActions()?.selectItem(itemId, shiftPressed, cursorPosition)
     }
 
-    func titleChanged(_ itemId: UUID, _ event: TodoTextEditEvent) {
-        guard access.isEditable, allowsInput() else { return }
-        titleChangedAction(itemId, event)
+    func clearSelection() { explicitActions()?.clearSelection() }
+
+    func captureDragSelectionBefore() { available?.captureDragSelectionBefore() }
+
+    func discardPreparedDragSelection() { available?.discardPreparedDragSelection() }
+
+    @discardableResult func beginDragSelection(_ itemId: UUID, _ cursorPosition: Int?) -> Bool {
+        available?.beginDragSelection(itemId, cursorPosition) ?? false
     }
 
-    func textSelectionChanged(_ itemId: UUID, _ selection: TodoTextSelection) {
-        guard access.isEditable, allowsInput() else { return }
-        textSelectionChangedAction(itemId, selection)
+    func updateDragSelection(_ itemId: UUID) { available?.updateDragSelection(itemId) }
+
+    func endDragSelection() { available?.endDragSelection() }
+
+    func cancelDragSelection() { available?.cancelDragSelection() }
+
+    var hasMultipleSelection: Bool { allowsAction() && actions?.hasMultipleSelection() == true }
+
+    func addItem(_ destination: TodoDropDestination) { explicitActions()?.addItem(destination) }
+
+    @discardableResult func enterPressed(_ itemId: UUID, _ action: EnterAction) -> Bool {
+        explicitActions()?.enterPressed(itemId, action) ?? false
     }
 
-    func inputSessionEnded() {
-        guard access.isEditable, allowsInput() else { return }
-        inputSessionEndedAction()
+    @discardableResult func deletePressed(_ itemId: UUID, textSelection: TodoTextSelection) -> Bool {
+        explicitActions()?.deletePressed(itemId, textSelection) ?? false
     }
 
-    func selectItem(
-        _ itemId: UUID,
-        shiftPressed: Bool,
-        cursorPosition: Int?
-    ) {
-        guard access.isEditable, allowsAction() else { return }
-        beforeExplicitAction()
-        selectItemAction(itemId, shiftPressed, cursorPosition)
-    }
-
-    func selectItem(_ itemId: UUID, _ shiftPressed: Bool, _ cursorPosition: Int?) {
-        selectItem(
-            itemId,
-            shiftPressed: shiftPressed,
-            cursorPosition: cursorPosition
-        )
-    }
-
-    func clearSelection() {
-        guard access.isEditable, allowsAction() else { return }
-        beforeExplicitAction()
-        clearSelectionAction()
-    }
-
-    func captureDragSelectionBefore() {
-        guard access.isEditable, allowsAction() else { return }
-        captureDragSelectionBeforeAction()
-    }
-
-    func discardPreparedDragSelection() {
-        guard access.isEditable, allowsAction() else { return }
-        discardPreparedDragSelectionAction()
-    }
-
-    @discardableResult
-    func beginDragSelection(_ itemId: UUID, _ cursorPosition: Int?) -> Bool {
-        guard access.isEditable, allowsAction() else { return false }
-        return beginDragSelectionAction(itemId, cursorPosition)
-    }
-
-    @discardableResult
-    func beginDragSelection(itemId: UUID, cursorPosition: Int? = nil) -> Bool {
-        beginDragSelection(itemId, cursorPosition)
-    }
-
-    func updateDragSelection(_ itemId: UUID) {
-        guard access.isEditable, allowsAction() else { return }
-        updateDragSelectionAction(itemId)
-    }
-
-    func updateDragSelection(to itemId: UUID) {
-        updateDragSelection(itemId)
-    }
-
-    func endDragSelection() {
-        guard access.isEditable, allowsAction() else { return }
-        endDragSelectionAction()
-    }
-
-    func cancelDragSelection() {
-        guard access.isEditable, allowsAction() else { return }
-        cancelDragSelectionAction()
-    }
-
-    var hasMultipleSelection: Bool {
-        access.isEditable && allowsAction() && hasMultipleSelectionAction()
-    }
-
-    func addItem(_ destination: TodoDropDestination) {
-        guard access.isEditable, allowsAction() else { return }
-        beforeExplicitAction()
-        addItemAction(destination)
-    }
-
-    @discardableResult
-    func enterPressed(_ itemId: UUID, _ action: EnterAction) -> Bool {
-        guard access.isEditable, allowsAction() else { return false }
-        beforeExplicitAction()
-        return enterPressedAction(itemId, action)
-    }
-
-    @discardableResult
-    func deletePressed(
-        _ itemId: UUID,
-        textSelection: TodoTextSelection
-    ) -> Bool {
-        guard access.isEditable, allowsAction() else { return false }
-        beforeExplicitAction()
-        return deletePressedAction(itemId, textSelection)
-    }
-
-    func deletePressed(_ itemId: UUID, _ textSelection: TodoTextSelection) -> Bool {
-        deletePressed(itemId, textSelection: textSelection)
-    }
-
-    /// 供已经确认没有文字选区的外部动作使用。
-    @discardableResult
-    func deletePressed(_ itemId: UUID) -> Bool {
+    @discardableResult func deletePressed(_ itemId: UUID) -> Bool {
         deletePressed(itemId, textSelection: TodoTextSelection(location: 0, length: 0))
     }
 
-    @discardableResult
-    func prepareItemDrag(_ itemId: UUID) -> Bool {
-        guard access.isEditable, allowsAction() else { return false }
-        return prepareItemDragAction(itemId)
-    }
+    @discardableResult func prepareItemDrag(_ itemId: UUID) -> Bool { available?.prepareItemDrag(itemId) ?? false }
 
     func dropLayout(_ itemId: UUID, destination: TodoDropDestination) -> TodoGroupDropLayout? {
-        guard access.isEditable, allowsAction() else { return nil }
-        return dropLayoutAction(itemId, destination)
+        available?.dropLayout(itemId, destination)
     }
 
-    /// 落点未被接受时只说明原因，保留当前输入、选择与操作历史。
-    func reportDropRejection(_ reason: TodoListActionRejection) {
-        guard access.isEditable, allowsAction() else { return }
-        reportDropRejectionAction(reason)
+    func reportDropRejection(_ reason: TodoListActionRejection) { available?.reportDropRejection(reason) }
+
+    func toggleCompleted(_ itemId: UUID) { explicitActions()?.toggleCompleted(itemId) }
+
+    func indent(_ itemId: UUID) { explicitActions()?.indent(itemId) }
+
+    func outdent(_ itemId: UUID) { explicitActions()?.outdent(itemId) }
+
+    func moveFocus(itemId: UUID, direction: VerticalMoveDirection, cursorPosition: Int, horizontalOffset: CGFloat?) {
+        explicitActions()?.moveFocus(itemId, direction, cursorPosition, horizontalOffset)
     }
 
-    func toggleCompleted(_ itemId: UUID) {
-        guard access.isEditable, allowsAction() else { return }
-        beforeExplicitAction()
-        toggleCompletedAction(itemId)
+    func moveItemByKeyboard(itemId: UUID, direction: TodoParentChildGroupMoveDirection) {
+        explicitActions()?.moveItemByKeyboard(itemId, direction)
     }
 
-    func indent(_ itemId: UUID) {
-        guard access.isEditable, allowsAction() else { return }
-        beforeExplicitAction()
-        indentAction(itemId)
+    func moveDraggedItem(_ itemId: UUID, _ destination: TodoDropDestination, _ insertionIndex: Int, _ indentLevel: Int) {
+        explicitActions()?.moveDraggedItem(itemId, destination, insertionIndex, indentLevel)
     }
 
-    func outdent(_ itemId: UUID) {
-        guard access.isEditable, allowsAction() else { return }
-        beforeExplicitAction()
-        outdentAction(itemId)
+    func moveDraggedItemToSidebar(_ itemId: UUID, _ destination: SidebarDestination) {
+        explicitActions()?.moveDraggedItemToSidebar(itemId, destination)
     }
 
-    func moveFocus(
-        itemId: UUID,
-        direction: TodoEditorFocusMoveDirection,
-        cursorPosition: Int,
-        horizontalOffset: CGFloat?
-    ) {
-        guard access.isEditable, allowsAction() else { return }
-        beforeExplicitAction()
-        moveFocusAction(itemId, direction, cursorPosition, horizontalOffset)
-    }
+    func sectionDateChanged(_ sectionId: UUID, _ date: Date) { explicitActions()?.sectionDateChanged(sectionId, date) }
 
-    func moveFocus(
-        _ itemId: UUID,
-        _ direction: TodoEditorFocusMoveDirection,
-        _ cursorPosition: Int,
-        _ horizontalOffset: CGFloat?
-    ) {
-        moveFocus(
-            itemId: itemId,
-            direction: direction,
-            cursorPosition: cursorPosition,
-            horizontalOffset: horizontalOffset
-        )
-    }
-
-    func moveItemByKeyboard(
-        itemId: UUID,
-        direction: TodoParentChildGroupMoveDirection
-    ) {
-        guard access.isEditable, allowsAction() else { return }
-        beforeExplicitAction()
-        moveItemByKeyboardAction(itemId, direction)
-    }
-
-    func moveItemByKeyboard(
-        _ itemId: UUID,
-        _ direction: TodoParentChildGroupMoveDirection
-    ) {
-        moveItemByKeyboard(itemId: itemId, direction: direction)
-    }
-
-    func moveDraggedItem(
-        _ itemId: UUID,
-        _ destination: TodoDropDestination,
-        _ insertionIndex: Int,
-        _ indentLevel: Int
-    ) {
-        guard access.isEditable, allowsAction() else { return }
-        beforeExplicitAction()
-        moveDraggedItemAction(itemId, destination, insertionIndex, indentLevel)
-    }
-
-    func moveDraggedItem(
-        itemId: UUID,
-        destination: TodoDropDestination,
-        insertionIndex: Int,
-        indentLevel: Int
-    ) {
-        moveDraggedItem(itemId, destination, insertionIndex, indentLevel)
-    }
-
-    func moveDraggedItemToSidebar(
-        _ itemId: UUID,
-        _ destination: SidebarDestination
-    ) {
-        guard access.isEditable, allowsAction() else { return }
-        beforeExplicitAction()
-        moveDraggedItemToSidebarAction(itemId, destination)
-    }
-
-    func moveDraggedItemToSidebar(
-        itemId: UUID,
-        destination: SidebarDestination
-    ) {
-        moveDraggedItemToSidebar(itemId, destination)
-    }
-
-    func sectionDateChanged(_ sectionId: UUID, _ date: Date) {
-        guard access.isEditable, allowsAction() else { return }
-        beforeExplicitAction()
-        sectionDateChangedAction(sectionId, date)
-    }
-
-    @discardableResult
-    func escapePressed() -> Bool {
-        guard access.isEditable, allowsAction(), hasMultipleSelection else { return false }
-        clearSelectionAction()
+    @discardableResult func escapePressed() -> Bool {
+        guard let actions, allowsAction(), hasMultipleSelection else { return false }
+        actions.clearSelection()
         return true
     }
 }

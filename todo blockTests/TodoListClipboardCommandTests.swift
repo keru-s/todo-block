@@ -9,15 +9,61 @@ final class TodoListClipboardCommandTests: XCTestCase {
     private var selectionManager: SelectionManager!
 
     override func setUp() async throws {
-        let config = ModelConfiguration(isStoredInMemoryOnly: true)
-        container = try ModelContainer(
-            for: TodoItem.self,
-            DaySection.self,
-            configurations: config
-        )
+        container = try TestStore.memory()
         TodoStore.shared.reset()
         TodoStore.shared.initialize(with: container.mainContext)
         selectionManager = SelectionManager()
+    }
+
+    func testCutPastePreservesEmbeddedListsBlankLinesAndWhitespace() {
+        let store = TodoStore.shared
+        let title = "  title\ncontinuation\n\n- [x] embedded\n  "
+        let item = store.createItem(title: title, dayDate: .now)
+        selectionManager.selectAll(orderedItemIds: [item.id])
+        let module = TodoListActionModule(store: store, selectionManager: selectionManager, commandScope: .today)
+        XCTAssertEqual(module.perform(.cut), .performed)
+        XCTAssertEqual(TodoListActionModule.pasteboard.string(forType: .string), "- [ ] " + title)
+        XCTAssertEqual(module.perform(.paste), .performed)
+        XCTAssertEqual(store.todayItems().map(\.title), [title])
+        XCTAssertTrue(store.undo())
+        XCTAssertTrue(store.todayItems().isEmpty)
+        TodoListActionModule.pasteboard.clearContents()
+        TodoListActionModule.pasteboard.setString("- [x] external", forType: .string)
+        XCTAssertEqual(module.perform(.paste), .performed)
+        XCTAssertEqual(store.todayItems().map(\.title), ["external"])
+        XCTAssertTrue(store.todayItems().first?.isCompleted == true)
+    }
+
+    func testToggleLongTermSelectionSpansBothGroupsInOneUndo() {
+        let store = TodoStore.shared
+        let urgent = store.createItem(title: "A", dayDate: .now, containerKind: .longTermUrgent)
+        let important = store.createItem(title: "B", dayDate: .now, containerKind: .longTermImportant)
+        let module = TodoListActionModule(store: store, selectionManager: selectionManager, commandScope: .longTerm)
+        store.undoManager.clear()
+        XCTAssertEqual(module.perform(.selectAll), .performed)
+        XCTAssertEqual(module.perform(.toggleCompletion), .performed)
+        XCTAssertTrue(urgent.isCompleted && important.isCompleted)
+        XCTAssertTrue(store.undo())
+        XCTAssertFalse(urgent.isCompleted || important.isCompleted)
+        XCTAssertFalse(store.canUndo)
+        XCTAssertTrue(store.redo())
+        XCTAssertTrue(urgent.isCompleted && important.isCompleted)
+    }
+
+    func testToggleSelectionNeverWritesOutsideTheCommandScope() {
+        let store = TodoStore.shared
+        let today = store.createItem(title: "today", dayDate: .now)
+        let yesterday = store.createItem(title: "yesterday", dayDate: Calendar.current.startOfDay(for: .now).addingTimeInterval(-1))
+        let other = store.createItem(title: "long term", dayDate: .now, containerKind: .longTermUrgent)
+        selectionManager.configureSelection(
+            focusedItemId: .some(today.id), selectedItemIds: [today.id, yesterday.id, other.id])
+        let module = TodoListActionModule(store: store, selectionManager: selectionManager, commandScope: .today)
+        XCTAssertEqual(module.perform(.toggleCompletion), .performed)
+        XCTAssertTrue(today.isCompleted)
+        XCTAssertFalse(yesterday.isCompleted || other.isCompleted)
+        module.updateCommandScope(.scheduledMonth(year: 2000, month: 1))
+        XCTAssertEqual(module.toggleCompleted(itemId: today.id), .rejected(.itemNoLongerAvailable))
+        XCTAssertTrue(today.isCompleted)
     }
 
     func testCutDeletesSelectionAsOneStepAndUndoDoesNotRewritePasteboard() {
@@ -37,21 +83,21 @@ final class TodoListClipboardCommandTests: XCTestCase {
         XCTAssertNil(store.todoItemsCache[parent.id])
         XCTAssertNil(store.todoItemsCache[child.id])
         XCTAssertEqual(
-            NSPasteboard.general.string(forType: .string),
+            TodoListActionModule.pasteboard.string(forType: .string),
             "- [ ] parent\n  - [ ] child"
         )
 
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString("external clipboard", forType: .string)
+        TodoListActionModule.pasteboard.clearContents()
+        TodoListActionModule.pasteboard.setString("external clipboard", forType: .string)
 
         XCTAssertTrue(store.undo())
         XCTAssertNotNil(store.todoItemsCache[parent.id])
         XCTAssertNotNil(store.todoItemsCache[child.id])
-        XCTAssertEqual(NSPasteboard.general.string(forType: .string), "external clipboard")
+        XCTAssertEqual(TodoListActionModule.pasteboard.string(forType: .string), "external clipboard")
 
         XCTAssertTrue(store.redo())
         XCTAssertNil(store.todoItemsCache[parent.id])
         XCTAssertNil(store.todoItemsCache[child.id])
-        XCTAssertEqual(NSPasteboard.general.string(forType: .string), "external clipboard")
+        XCTAssertEqual(TodoListActionModule.pasteboard.string(forType: .string), "external clipboard")
     }
 }

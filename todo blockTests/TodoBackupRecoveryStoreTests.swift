@@ -11,15 +11,37 @@ import XCTest
 
 @MainActor
 final class TodoBackupRecoveryStoreTests: XCTestCase {
+    func testLaunchModeNeverMixesDailyAndTestStorage() {
+        let daily = TodoLaunchMode(arguments: ["app", "-AppleLanguages", "(zh)"])
+        XCTAssertFalse(daily.inMemory)
+        XCTAssertEqual(daily.recoveryDirectory, "BackupRecovery")
+
+        for flags in [
+            ["-UITestInMemoryStore"],
+            ["-UITestRecoveryState"],
+            ["-UITestRecoveryState", "unknown"],
+            ["-UITestRecoveryState", "none", "-UITestInMemoryStore"],
+            ["-UITestRecoveryState", "seeded"],
+            ["-UITestRecoveryState", "seeded", "-UITestInMemoryStore"]
+        ] {
+            let mode = TodoLaunchMode(arguments: ["app"] + flags)
+            XCTAssertEqual(mode, .isolated(seedRecovery: flags.contains("seeded")))
+            XCTAssertTrue(mode.inMemory)
+            XCTAssertEqual(mode.recoveryDirectory, "UITestBackupRecovery")
+        }
+    }
+
     func testBackgroundUnitHostIsolatesBothTasksAndRecoveryPoints() throws {
-        // 仅脚本生成的后台宿主使用这套启动参数，普通 Xcode 方案不受限制。
-        guard Bundle.main.object(forInfoDictionaryKey: "LSBackgroundOnly") as? Bool == true else { return }
-        let arguments = ProcessInfo.processInfo.arguments
-        XCTAssertTrue(arguments.contains("-UITestInMemoryStore"))
-        let flag = try XCTUnwrap(arguments.firstIndex(of: "-UITestRecoveryState"))
-        XCTAssertEqual(arguments.dropFirst(flag + 1).first, "none")
+        for suffix in ["desktop-tests", "background-tests"] {
+            let mode = TodoLaunchMode(arguments: ["app"], bundleID: "com.insight.to-do-block." + suffix)
+            XCTAssertTrue(mode.inMemory)
+            XCTAssertNotEqual(mode.recoveryDirectory, TodoLaunchMode.daily.recoveryDirectory)
+        }
+        XCTAssertEqual(TodoLaunchMode.current, .backgroundTests)
+        XCTAssertTrue(TodoLaunchMode.current.inMemory)
+        XCTAssertEqual(TodoLaunchMode(arguments: ["app", "-TodoUnitTestHost", "-UITestRecoveryState", "seeded"]), .backgroundTests)
         let recovery = try TodoBackupRecoveryStore.applicationSupportStore()
-        XCTAssertEqual(recovery.directoryURL.lastPathComponent, "UITestBackupRecovery")
+        XCTAssertEqual(recovery.directoryURL.lastPathComponent, "UnitTestBackupRecovery")
     }
 
     func testStagedRecoveryPointSurvivesRestartWhenPromotionDidNotFinish() throws {
@@ -237,11 +259,7 @@ final class TodoBackupRecoveryStoreTests: XCTestCase {
         try firstStore.stageConsumption()
 
         let reopenedStore = TodoBackupRecoveryStore(directoryURL: directory)
-        let configuration = ModelConfiguration(isStoredInMemoryOnly: true)
-        let container = try ModelContainer(
-            for: TodoBackupConsumptionState.self,
-            configurations: configuration
-        )
+        let container = try TestStore.memory()
         try reopenedStore.reconcileInterruptedConsumption(
             modelContext: container.mainContext
         )
@@ -253,11 +271,7 @@ final class TodoBackupRecoveryStoreTests: XCTestCase {
         let root = FileManager.default.temporaryDirectory
             .appending(path: UUID().uuidString, directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: root) }
-        let configuration = ModelConfiguration(isStoredInMemoryOnly: true)
-        let container = try ModelContainer(
-            for: TodoBackupConsumptionState.self,
-            configurations: configuration
-        )
+        let container = try TestStore.memory()
         XCTAssertTrue(container.mainContext.autosaveEnabled)
 
         XCTAssertThrowsError(

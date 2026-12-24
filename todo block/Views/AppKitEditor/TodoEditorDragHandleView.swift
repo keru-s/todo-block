@@ -1,12 +1,6 @@
-//
-//  TodoEditorDragHandleView.swift
-//  todo block
-//
-
 import AppKit
 
-@MainActor
-final class TodoEditorDragHandleView: NSView {
+@MainActor final class TodoEditorDragHandleView: NSView {
     var onDragBegan: ((NSPoint) -> TodoEditorContinuousInteractionToken?)?
     var onDragChanged: ((NSPoint, TodoEditorContinuousInteractionToken) -> Void)?
     var onDragEnded: ((NSPoint, TodoEditorContinuousInteractionToken) -> Void)?
@@ -21,10 +15,7 @@ final class TodoEditorDragHandleView: NSView {
         addTrackingArea()
     }
 
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        nil
-    }
+    @available(*, unavailable) required init?(coder: NSCoder) { nil }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -69,23 +60,17 @@ final class TodoEditorDragHandleView: NSView {
             isDragging = true
             dragToken = onDragBegan?(event.locationInWindow)
         }
-        if let dragToken {
-            onDragChanged?(event.locationInWindow, dragToken)
-        }
+        if let dragToken { onDragChanged?(event.locationInWindow, dragToken) }
         needsDisplay = true
     }
 
     override func mouseUp(with event: NSEvent) {
-        if isDragging, let dragToken {
-            onDragEnded?(event.locationInWindow, dragToken)
-        }
+        if isDragging, let dragToken { onDragEnded?(event.locationInWindow, dragToken) }
         resetInteractionState()
     }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
-        if newWindow == nil {
-            resetInteractionState()
-        }
+        if newWindow == nil { resetInteractionState() }
         super.viewWillMove(toWindow: newWindow)
     }
 
@@ -99,11 +84,6 @@ final class TodoEditorDragHandleView: NSView {
 
     private func addTrackingArea() {
         addTrackingArea(
-            NSTrackingArea(
-                rect: bounds,
-                options: [.activeInKeyWindow, .mouseEnteredAndExited, .inVisibleRect],
-                owner: self
-            )
-        )
+            NSTrackingArea(rect: bounds, options: [.activeInKeyWindow, .mouseEnteredAndExited, .inVisibleRect], owner: self))
     }
 }

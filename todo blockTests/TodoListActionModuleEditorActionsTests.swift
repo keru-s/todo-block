@@ -13,12 +13,7 @@ final class TodoListActionModuleEditorActionsTests: XCTestCase {
     private var selectionManager = SelectionManager()
 
     override func setUp() async throws {
-        let config = ModelConfiguration(isStoredInMemoryOnly: true)
-        let container = try ModelContainer(
-            for: TodoItem.self,
-            DaySection.self,
-            configurations: config
-        )
+        let container = try TestStore.memory()
         self.container = container
 
         TodoStore.shared.reset()
@@ -70,7 +65,7 @@ final class TodoListActionModuleEditorActionsTests: XCTestCase {
         selectionManager.configureSelection(focusedItemId: .some(next.id), selectedItemIds: [moving.id, next.id], lastSelectedId: .some(next.id), cursorPosition: 3)
         store.undoManager.clear()
 
-        actions.moveItemByKeyboard(moving.id, .down)
+        actions.moveItemByKeyboard(itemId: moving.id, direction: .down)
 
         XCTAssertEqual(store.items(for: day).map(\.id), [next.id, moving.id, child.id])
         XCTAssertEqual(selectionManager.focusedItemId, moving.id)
@@ -97,7 +92,7 @@ final class TodoListActionModuleEditorActionsTests: XCTestCase {
         selectionManager.configureSelection(focusedItemId: .some(second.id), selectedItemIds: [first.id, second.id], lastSelectedId: .some(second.id), cursorPosition: 2)
         store.undoManager.clear()
 
-        actions.moveItemByKeyboard(first.id, .up)
+        actions.moveItemByKeyboard(itemId: first.id, direction: .up)
 
         XCTAssertEqual(store.items(for: day).map(\.id), [first.id, second.id])
         XCTAssertEqual(selectionManager.focusedItemId, second.id)
@@ -383,17 +378,17 @@ final class TodoListActionModuleEditorActionsTests: XCTestCase {
         let actions = makeModule(store: store).editorEntry
         selectionManager.configureSelection(focusedItemId: .some(a.id), selectedItemIds: [a.id])
         store.undoManager.clear()
-        actions.moveFocus(a.id, .down, 1, 18)
+        actions.moveFocus(itemId: a.id, direction: .down, cursorPosition: 1, horizontalOffset: 18)
         XCTAssertEqual(selectionManager.focusedItemId, c.id)
         XCTAssertEqual(selectionManager.preferredHorizontalOffset, 18)
-        actions.moveFocus(c.id, .down, 1, 18)
+        actions.moveFocus(itemId: c.id, direction: .down, cursorPosition: 1, horizontalOffset: 18)
         XCTAssertEqual(selectionManager.focusedItemId, c.id)
-        actions.moveFocus(c.id, .up, 0, 0)
+        actions.moveFocus(itemId: c.id, direction: .up, cursorPosition: 0, horizontalOffset: 0)
         XCTAssertEqual(selectionManager.focusedItemId, a.id)
         XCTAssertEqual(selectionManager.cursorPosition, 0)
         XCTAssertFalse(store.canUndo)
         selectionManager.hidesCompletedItems = false
-        actions.moveFocus(a.id, .down, 0, nil)
+        actions.moveFocus(itemId: a.id, direction: .down, cursorPosition: 0, horizontalOffset: nil)
         XCTAssertEqual(selectionManager.focusedItemId, hidden.id)
     }
 
@@ -406,7 +401,7 @@ final class TodoListActionModuleEditorActionsTests: XCTestCase {
         let before = TodoSelectionState(selectionManager: selectionManager)
         XCTAssertEqual(module.keyboardMoveAvailability(itemId: rows[1].id, direction: .down), .unavailable(nil))
         XCTAssertEqual(module.commandAvailability(.moveDown), .unavailable(nil))
-        actions.moveItemByKeyboard(rows[1].id, .down)
+        actions.moveItemByKeyboard(itemId: rows[1].id, direction: .down)
         XCTAssertEqual(module.perform(.moveDown, invocation: .keyboardShortcut), .noChange)
         XCTAssertEqual(module.perform(.moveDown), .noChange)
         XCTAssertEqual(store.items(in: section.destination).map(\.id), rows.map(\.id))
@@ -445,7 +440,7 @@ final class TodoListActionModuleEditorActionsTests: XCTestCase {
 
         XCTAssertEqual(module.commandAvailability(.moveUp), .unavailable(nil))
         XCTAssertEqual(module.keyboardMoveAvailability(itemId: rows[1].id, direction: .down), .available)
-        actions.moveItemByKeyboard(rows[1].id, .down)
+        actions.moveItemByKeyboard(itemId: rows[1].id, direction: .down)
         XCTAssertEqual(ids(), [0, 3, 4, 5, 6, 1, 2].map { rows[$0].id })
         XCTAssertTrue(store.undo())
         XCTAssertEqual(ids(), rows.map(\.id))
@@ -465,7 +460,7 @@ final class TodoListActionModuleEditorActionsTests: XCTestCase {
         let module = makeModule(store: store)
         selectionManager.hidesCompletedItems = true
         let actions = module.editorEntry
-        actions.moveItemByKeyboard(rows[3].id, .up)
+        actions.moveItemByKeyboard(itemId: rows[3].id, direction: .up)
         let moved = store.items(in: section.destination)
         XCTAssertEqual(moved.map(\.id), [0, 3, 1, 2].map { rows[$0].id })
         XCTAssertEqual(TodoHierarchyBlockEngine.block(startingAt: 0, in: moved)?.itemIds, [rows[0].id, rows[3].id])
@@ -531,7 +526,7 @@ final class TodoListActionModuleEditorActionsTests: XCTestCase {
             (0, false), (1, false), (2, false), (2, false)
         ], focus: 1, kind: .longTermImportant)
         selectionManager.hidesCompletedItems = true
-        makeModule(store: store).editorEntry.moveItemByKeyboard(rows[1].id, .up)
+        makeModule(store: store).editorEntry.moveItemByKeyboard(itemId: rows[1].id, direction: .up)
         let moved = store.items(in: section.destination)
         XCTAssertEqual(moved.map(\.id), [1, 2, 3, 0].map { rows[$0].id })
         XCTAssertEqual(moved.map(\.indentLevel), [0, 1, 1, 0])
@@ -626,6 +621,34 @@ final class TodoListActionModuleEditorActionsTests: XCTestCase {
         XCTAssertEqual(store.items(in: section.destination).map(\.id), [0, 4, 5, 1, 3, 6].map { ids[$0] })
         for _ in 0..<3 { XCTAssertTrue(store.undo()) }
         XCTAssertTrue(zip(original, store.items(in: section.destination)).allSatisfy { $0.matchesUserState(of: $1) })
+    }
+
+    func testUndoDeletionOfOutdentedGroupRestoresStoredLevelsByIdentity() {
+        let store = TodoStore.shared
+        let (rows, section) = outline([
+            (0, false), (1, false), (3, false), (1, false), (1, true), (2, true), (0, false)
+        ], focus: 1)
+        let ids = rows.map(\.id)
+        let before = rows.map(TodoItemSnapshot.init)
+        selectionManager.hidesCompletedItems = true
+        makeModule(store: store).editorEntry.outdent(ids[1])
+        let moved = store.items(in: section.destination).map(TodoItemSnapshot.init)
+        XCTAssertEqual(moved.map(\.id), [0, 3, 4, 5, 1, 2, 6].map { ids[$0] })
+        XCTAssertTrue(selectionManager.deleteItems([ids[1]], store: store))
+        XCTAssertEqual(store.items(in: section.destination).map(\.id), [0, 3, 4, 5, 6].map { ids[$0] })
+
+        // 撤销删除会重建模型。原引用无法反映恢复后的实际层级。
+        func assertCurrent(_ expected: [TodoItemSnapshot]) {
+            let current = store.items(in: section.destination)
+            XCTAssertEqual(current.map(\.id), expected.map(\.id))
+            XCTAssertTrue(zip(expected, current).allSatisfy { $0.matchesUserState(of: $1) })
+        }
+        XCTAssertTrue(store.undo())
+        assertCurrent(moved)
+        XCTAssertTrue(store.undo())
+        assertCurrent(before)
+        XCTAssertTrue(store.redo())
+        assertCurrent(moved)
     }
 
     func testFilteredMoveDownKeepsValidTargetsWhenAFormerParentDisappears() {

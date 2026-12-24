@@ -1,10 +1,3 @@
-//
-//  SidebarView.swift
-//  todo block
-//
-//  Created by Claude on 2026/1/17.
-//
-
 import AppKit
 import SwiftData
 import SwiftUI
@@ -18,9 +11,7 @@ struct SidebarView: View {
     @State private var isChoosingMonth = false
     @State private var pickerYear: Int?
 
-    init(selectedDestination: Binding<SidebarDestination>) {
-        self._selectedDestination = selectedDestination
-    }
+    init(selectedDestination: Binding<SidebarDestination>) { self._selectedDestination = selectedDestination }
 
     private func select(_ destination: SidebarDestination) {
         selectedDestination = destination
@@ -34,123 +25,84 @@ struct SidebarView: View {
         let index = SidebarMonths(sections: allSections, currentMonth: today)
         let showsMonths = isChoosingMonth || dragSession.isDragging
 
-        List(selection: Binding<SidebarDestination?>(
-            get: { isChoosingMonth ? nil : selectedDestination },
-            set: { newValue in
-                if let newValue {
-                    select(newValue)
-                }
-            }
-        )) {
+        List(
+            selection: Binding<SidebarDestination?>(
+                get: { isChoosingMonth ? nil : selectedDestination }, set: { newValue in if let newValue { select(newValue) } })
+        ) {
             Section {
                 Button {
                     select(day.refresh())
                 } label: {
                     SidebarRow(
-                        symbol: "sun.max",
-                        title: "今天",
-                        isSelected: selectedDestination == today,
-                        count: store.items(for: day.date).count { !$0.isCompleted }
-                    )
-                }
-                .buttonStyle(.plain)
-                .padding(.top, 20)
-                .help("查看今天所在的月份")
-                .selectionDisabled()
+                        symbol: "sun.max", title: "今天", isSelected: selectedDestination == today,
+                        count: store.items(for: day.date).count { !$0.isCompleted })
+                }.buttonStyle(.plain).padding(.top, 20).help("查看今天所在的月份").selectionDisabled()
 
                 SidebarDropTargetRow(destination: .longTerm, dragSession: dragSession) {
                     SidebarRow(
-                        symbol: "infinity",
-                        title: "长期",
-                        isSelected: selectedDestination == .longTerm,
+                        symbol: "infinity", title: "长期", isSelected: selectedDestination == .longTerm,
                         count: store.longTermItems(isUrgent: true).count { !$0.isCompleted }
-                            + store.longTermItems(isUrgent: false).count { !$0.isCompleted }
-                    )
-                }
-                .tag(SidebarDestination.longTerm)
+                            + store.longTermItems(isUrgent: false).count { !$0.isCompleted })
+                }.tag(SidebarDestination.longTerm)
 
                 SidebarMonthSwitcher(
-                    month: calendarMonth,
-                    index: index,
-                    isExpanded: showsMonths,
-                    pickerYear: $pickerYear,
-                    toggle: { isChoosingMonth.toggle() },
-                    select: select
-                )
-                .selectionDisabled()
-                .anchorPreference(key: SidebarContentEnd<SidebarMonthSwitcher>.self, value: .bounds) { $0 }
+                    month: calendarMonth, index: index, isExpanded: showsMonths, pickerYear: $pickerYear,
+                    toggle: { isChoosingMonth.toggle() }, select: select
+                ).selectionDisabled().anchorPreference(key: SidebarContentEnd<SidebarMonthSwitcher>.self, value: .bounds) { $0 }
             }
-        }
-        .listStyle(.sidebar)
-        .scrollContentBackground(.hidden)
-        .overlayPreferenceValue(SidebarContentEnd<SidebarMonthSwitcher>.self) { switcher in
+        }.listStyle(.sidebar).scrollContentBackground(.hidden).overlayPreferenceValue(
+            SidebarContentEnd<SidebarMonthSwitcher>.self
+        ) { switcher in
             GeometryReader { geometry in
                 if let switcher {
                     let top = geometry[switcher].maxY
                     ZStack(alignment: .top) {
-                        // 预先布局落点，拖动开始和松手可能发生在同一帧。
                         SidebarMonthGrid(
                             index: index, selectedDestination: selectedDestination, pickerYear: $pickerYear,
                             dragSession: dragSession, select: select
-                        )
-                        .opacity(showsMonths ? 1 : 0)
-                        .disabled(!showsMonths)
-                        .allowsHitTesting(showsMonths)
-                        .accessibilityHidden(!showsMonths)
+                        ).opacity(showsMonths ? 1 : 0).disabled(!showsMonths).allowsHitTesting(showsMonths).accessibilityHidden(
+                            !showsMonths)
 
                         if !showsMonths, case let .month(year, month) = calendarMonth {
                             VStack(spacing: 0) {
                                 SidebarCalendar(
-                                    year: year, month: month,
-                                    referenceDay: day.date,
-                                    markedDates: allSections.map(\.date),
-                                    isActive: selectedDestination != .longTerm
-                                )
+                                    year: year, month: month, referenceDay: day.date, markedDates: allSections.map(\.date),
+                                    isActive: selectedDestination != .longTerm)
                                 SidebarWaterlight()
-                            }
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
+                            }.allowsHitTesting(false).accessibilityHidden(true)
                         }
-                    }
-                    .frame(height: max(0, geometry.size.height - top), alignment: .top)
-                    .offset(y: top)
+                    }.frame(height: max(0, geometry.size.height - top), alignment: .top).offset(y: top)
                 }
             }
-        }
-        .onChange(of: calendarMonth, initial: true) { _, month in
-            if case let .month(year, _) = month { pickerYear = year }
-        }
-        .onChange(of: showsMonths) { _, isOpen in
-            if !isOpen, case let .month(year, _) = calendarMonth { pickerYear = year }
-        }
-        .background(Color(nsColor: TodoDesignTokens.sidebar).ignoresSafeArea())
-        .frame(minWidth: 150)
-        .toolbar {
-            ToolbarItem(placement: .navigation) {
-                SidebarTitle(selection: selectedDestination)
+        }.onChange(of: calendarMonth, initial: true) { _, month in if case let .month(year, _) = month { pickerYear = year } }
+            .onChange(of: showsMonths) { _, isOpen in if !isOpen, case let .month(year, _) = calendarMonth { pickerYear = year } }
+            .background(Color(nsColor: TodoDesignTokens.sidebar).ignoresSafeArea()).frame(minWidth: 150).toolbar {
+                ToolbarItem(placement: .navigation) { SidebarTitle(selection: selectedDestination) }.withoutToolbarGlass()
             }
-            .withoutToolbarGlass()
-        }
     }
 }
 
-/// 保持原有月份集合。没有分组的格子只标出位置，不接收点击或拖放。
 struct SidebarMonths {
     let years: [Int]
     let destinations: [SidebarDestination]
     let marked: Set<SidebarDestination>
 
+    func neighbors(year: Int, month: Int) -> (previous: SidebarDestination?, next: SidebarDestination?) {
+        var next: SidebarDestination?
+        for case let .month(y, m) in destinations {
+            if (y, m) < (year, month) { return (.month(year: y, month: m), next) }
+            if (y, m) > (year, month) { next = .month(year: y, month: m) }
+        }
+        return (nil, next)
+    }
+
     init(sections: [DaySection], currentMonth: SidebarDestination) {
         let marked = Set(sections.map { SidebarDestination.month(year: $0.year, month: $0.month) })
         self.marked = marked
         var grouped: [Int: [Int]] = [:]
-        for case let .month(year, month) in marked.union([currentMonth]) {
-            grouped[year, default: []].append(month)
-        }
+        for case let .month(year, month) in marked.union([currentMonth]) { grouped[year, default: []].append(month) }
         years = grouped.keys.sorted(by: >)
-        destinations = years.flatMap { year in
-            grouped[year, default: []].sorted(by: >).map { .month(year: year, month: $0) }
-        }
+        destinations = years.flatMap { year in grouped[year, default: []].sorted(by: >).map { .month(year: year, month: $0) } }
     }
 }
 
@@ -172,32 +124,21 @@ private struct SidebarMonthGrid: View {
                                 ForEach(0..<4) { row in
                                     GridRow {
                                         ForEach(0..<3) { column in
-                                            monthButton(year: year, number: row * 3 + column + 1)
-                                                .frame(height: height / 4)
+                                            monthButton(year: year, number: row * 3 + column + 1).frame(height: height / 4)
                                         }
                                     }
                                 }
-                            }
-                            .padding(.horizontal, 12)
-                            .id(year)
+                            }.padding(.horizontal, 12).id(year)
                         }
-                    }
-                    .scrollTargetLayout()
-                }
-                .frame(height: height)
-                .scrollTargetBehavior(.paging)
-                .scrollPosition(id: $pickerYear, anchor: .top)
-                .scrollIndicators(.hidden)
-                .padding(.top, 12)
-                SidebarWaterlight()
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
+                    }.scrollTargetLayout()
+                }.frame(height: height).scrollTargetBehavior(.paging).scrollPosition(id: $pickerYear, anchor: .top)
+                    .scrollIndicators(.hidden).padding(.top, 12)
+                SidebarWaterlight().allowsHitTesting(false).accessibilityHidden(true)
             }
         }
     }
 
-    @ViewBuilder
-    private func monthButton(year: Int, number: Int) -> some View {
+    @ViewBuilder private func monthButton(year: Int, number: Int) -> some View {
         let destination = SidebarDestination.month(year: year, month: number)
         let selected = destination == selectedDestination
         let marked = index.marked.contains(destination)
@@ -205,39 +146,29 @@ private struct SidebarMonthGrid: View {
             Button {
                 select(destination)
             } label: {
-                Text("\(number) 月")
-                    .font(.body.weight(selected ? .semibold : .regular))
-                    .foregroundStyle(selected ? TodoDesignTokens.windowBackground : TodoDesignTokens.text)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(selected ? TodoDesignTokens.tint : .clear, in: .rect(cornerRadius: 8))
-                    .overlay(alignment: .bottom) {
-                        if marked {
-                            Circle()
-                                .fill(selected ? TodoDesignTokens.windowBackground : TodoDesignTokens.tint)
-                                .frame(width: 4, height: 4)
-                                .padding(.bottom, 3)
-                        }
+                Text("\(number) 月").font(.body.weight(selected ? .semibold : .regular)).foregroundStyle(
+                    selected ? TodoDesignTokens.windowBackground : TodoDesignTokens.text
+                ).frame(maxWidth: .infinity, maxHeight: .infinity).background(
+                    selected ? TodoDesignTokens.tint : .clear, in: .rect(cornerRadius: 8)
+                ).overlay(alignment: .bottom) {
+                    if marked {
+                        Circle().fill(selected ? TodoDesignTokens.windowBackground : TodoDesignTokens.tint).frame(
+                            width: 4, height: 4
+                        ).padding(.bottom, 3)
                     }
-                    .overlay {
-                        if dragSession.hoveredSidebarDestination == destination {
-                            RoundedRectangle(cornerRadius: 8)
-                                .strokeBorder(TodoDesignTokens.tint, lineWidth: 2)
-                                .background(TodoDesignTokens.selectionTint.opacity(0.45), in: .rect(cornerRadius: 8))
-                        }
+                }.overlay {
+                    if dragSession.hoveredSidebarDestination == destination {
+                        RoundedRectangle(cornerRadius: 8).strokeBorder(TodoDesignTokens.tint, lineWidth: 2).background(
+                            TodoDesignTokens.selectionTint.opacity(0.45), in: .rect(cornerRadius: 8))
                     }
-                    .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(Text(verbatim: "\(year) 年 \(number) 月"))
-            .accessibilityAddTraits(selected ? .isSelected : [])
-            .background(SidebarDropFrameReader(destination: destination, dragSession: dragSession))
-            .padding(.vertical, 2)
+                }.contentShape(.rect)
+            }.buttonStyle(.plain).accessibilityLabel(Text(verbatim: "\(year) 年 \(number) 月")).accessibilityAddTraits(
+                selected ? .isSelected : []
+            ).background(SidebarDropFrameReader(destination: destination, dragSession: dragSession)).padding(.vertical, 2)
         } else {
-            Text("\(number) 月")
-                .font(.body)
-                .foregroundStyle(TodoDesignTokens.secondaryText.opacity(0.65))
-                .frame(maxWidth: .infinity)
-                .accessibilityHidden(true)
+            Text("\(number) 月").font(.body).foregroundStyle(TodoDesignTokens.secondaryText.opacity(0.65)).frame(
+                maxWidth: .infinity
+            ).accessibilityHidden(true)
         }
     }
 }
@@ -245,9 +176,7 @@ private struct SidebarMonthGrid: View {
 private struct SidebarContentEnd<Row>: PreferenceKey {
     static var defaultValue: Anchor<CGRect>? { nil }
 
-    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
-        value = nextValue() ?? value
-    }
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = nextValue() ?? value }
 }
 
 private struct SidebarDropTargetRow<Content: View>: View {
@@ -255,26 +184,15 @@ private struct SidebarDropTargetRow<Content: View>: View {
     @Bindable var dragSession: TodoEditorDragSession
     @ViewBuilder let content: Content
 
-    private var isHighlighted: Bool {
-        dragSession.hoveredSidebarDestination == destination
-    }
+    private var isHighlighted: Bool { dragSession.hoveredSidebarDestination == destination }
 
     var body: some View {
-        content
-            .background {
-                SidebarDropFrameReader(destination: destination, dragSession: dragSession)
+        content.background { SidebarDropFrameReader(destination: destination, dragSession: dragSession) }.overlay {
+            if isHighlighted {
+                RoundedRectangle(cornerRadius: 9).strokeBorder(TodoDesignTokens.tint, lineWidth: 2).padding(.horizontal, -6)
+                    .padding(.vertical, -4).allowsHitTesting(false).accessibilityHidden(true)
             }
-            .overlay {
-                if isHighlighted {
-                    RoundedRectangle(cornerRadius: 9)
-                        .strokeBorder(TodoDesignTokens.tint, lineWidth: 2)
-                        .padding(.horizontal, -6)
-                        .padding(.vertical, -4)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
-            }
-            .listRowBackground(Color.clear)
+        }.listRowBackground(Color.clear)
     }
 }
 
@@ -296,8 +214,7 @@ private struct SidebarDropFrameReader: NSViewRepresentable {
     }
 }
 
-@MainActor
-final class SidebarDropFrameView: NSView {
+@MainActor final class SidebarDropFrameView: NSView {
     private static var owners: [SidebarDestination: ObjectIdentifier] = [:]
     var destination: SidebarDestination?
     var dragSession: TodoEditorDragSession?
@@ -335,15 +252,14 @@ final class SidebarDropFrameView: NSView {
             return
         }
 
-        if registeredDestination != destination || registeredDragSession !== dragSession {
-            unregisterCurrentTarget()
-        }
+        if registeredDestination != destination || registeredDragSession !== dragSession { unregisterCurrentTarget() }
 
-        // AppKit 的 visibleRect 可能延伸到整块滚动区域。每个月只接受自身可见的部分。
-        let target = destination == .longTerm ? visibleRect : bounds.intersection(visibleRect)
+        // AppKit 的 visibleRect 可能延伸到整块滚动区域。落点只接受所在行实际可见的部分。
+        let target = bounds.intersection(visibleRect)
         let frameInWindow = target.isEmpty ? .zero : convert(target, to: nil)
         if let owner = Self.owners[destination], owner != ObjectIdentifier(self),
-           registeredDestination == destination || frameInWindow.isEmpty {
+            registeredDestination == destination || frameInWindow.isEmpty
+        {
             return
         }
         let originInScreen = window.convertPoint(toScreen: frameInWindow.origin)
@@ -354,9 +270,7 @@ final class SidebarDropFrameView: NSView {
         registeredDragSession = dragSession
     }
 
-    @objc private func geometryChanged(_ notification: Notification) {
-        updateFrame()
-    }
+    @objc private func geometryChanged(_ notification: Notification) { updateFrame() }
 
     private func updateWindowObservers() {
         guard observedWindow !== window else { return }
@@ -364,55 +278,29 @@ final class SidebarDropFrameView: NSView {
         guard let window else { return }
         observedWindow = window
         var ancestor = superview
-        while let view = ancestor, !(view is NSTableRowView) {
-            ancestor = view.superview
-        }
+        while let view = ancestor, !(view is NSTableRowView) { ancestor = view.superview }
         if let row = ancestor {
             row.postsFrameChangedNotifications = true
             NotificationCenter.default.addObserver(
-                self,
-                selector: #selector(geometryChanged(_:)),
-                name: NSView.frameDidChangeNotification,
-                object: row
-            )
+                self, selector: #selector(geometryChanged(_:)), name: NSView.frameDidChangeNotification, object: row)
         }
         if let clipView = enclosingScrollView?.contentView {
             clipView.postsBoundsChangedNotifications = true
             NotificationCenter.default.addObserver(
-                self,
-                selector: #selector(geometryChanged(_:)),
-                name: NSView.boundsDidChangeNotification,
-                object: clipView
-            )
+                self, selector: #selector(geometryChanged(_:)), name: NSView.boundsDidChangeNotification, object: clipView)
         }
         NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(geometryChanged(_:)),
-            name: NSWindow.didMoveNotification,
-            object: window
-        )
+            self, selector: #selector(geometryChanged(_:)), name: NSWindow.didMoveNotification, object: window)
         NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(geometryChanged(_:)),
-            name: NSWindow.didResizeNotification,
-            object: window
-        )
+            self, selector: #selector(geometryChanged(_:)), name: NSWindow.didResizeNotification, object: window)
     }
 
     private func removeWindowObservers() {
         guard let observedWindow else { return }
         NotificationCenter.default.removeObserver(self, name: NSView.frameDidChangeNotification, object: nil)
         NotificationCenter.default.removeObserver(self, name: NSView.boundsDidChangeNotification, object: nil)
-        NotificationCenter.default.removeObserver(
-            self,
-            name: NSWindow.didMoveNotification,
-            object: observedWindow
-        )
-        NotificationCenter.default.removeObserver(
-            self,
-            name: NSWindow.didResizeNotification,
-            object: observedWindow
-        )
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didMoveNotification, object: observedWindow)
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didResizeNotification, object: observedWindow)
         self.observedWindow = nil
     }
 
@@ -431,12 +319,7 @@ final class SidebarDropFrameView: NSView {
     let container = TodoPreviewSupport.bootstrap()
     return SidebarView(
         selectedDestination: .constant(
-            .month(
-                year: Calendar.current.component(.year, from: Date()),
-                month: Calendar.current.component(.month, from: Date())
-            )
+            .month(year: Calendar.current.component(.year, from: Date()), month: Calendar.current.component(.month, from: Date()))
         )
-    )
-    .environment(MainWindowDay())
-    .modelContainer(container)
+    ).environment(MainWindowDay()).modelContainer(container)
 }

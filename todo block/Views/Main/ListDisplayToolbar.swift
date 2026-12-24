@@ -5,6 +5,8 @@ enum TodoAppearance: String {
     case system, light, dark
 
     static let preferenceKey = "todoAppearance"
+    static let completedKey = "showsCompletedInMainWindow"
+    static let defaultShowsCompleted = true
 
     var appearance: NSAppearance? {
         switch self {
@@ -21,18 +23,13 @@ struct ListDisplayToolbar<Trailing: View>: ToolbarContent {
     @ViewBuilder let trailing: Trailing
 
     var body: some ToolbarContent {
-        if #available(macOS 26.0, *) {
-            ToolbarSpacer(.flexible, placement: .primaryAction)
-        }
+        if #available(macOS 26.0, *) { ToolbarSpacer(.flexible, placement: .primaryAction) }
         ToolbarItem(placement: .primaryAction) {
             HStack(spacing: 10) {
                 ListDisplayButtons(showsCompleted: showsCompleted, toggleCompleted: toggleCompleted)
                 trailing
-            }
-            .padding(.trailing, 12)
-            .accessibilityElement(children: .contain)
-        }
-        .withoutToolbarGlass()
+            }.padding(.trailing, 12).accessibilityElement(children: .contain)
+        }.withoutToolbarGlass()
     }
 }
 
@@ -49,31 +46,19 @@ private struct ListDisplayButtons: View {
         Button {
             appearance = isDark ? .light : .dark
         } label: {
-            Label(appearanceTitle, systemImage: isDark ? "sun.max" : "moon")
-                .frame(width: 28, height: 28)
-                .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .labelStyle(.iconOnly)
-        .font(.title3)
-        .foregroundStyle(TodoDesignTokens.secondaryText)
-        .accessibilityLabel(appearanceTitle)
-        .accessibilityIdentifier("toggle-appearance")
-        .help("\(appearanceTitle)，可在「显示」菜单中恢复跟随系统")
+            Label(appearanceTitle, systemImage: isDark ? "sun.max" : "moon").frame(width: 28, height: 28).contentShape(.rect)
+        }.buttonStyle(.plain).labelStyle(.iconOnly).font(.title3).foregroundStyle(TodoDesignTokens.secondaryText)
+            .accessibilityLabel(appearanceTitle).accessibilityIdentifier("toggle-appearance").help(
+                "\(appearanceTitle)，可在「显示」菜单中恢复跟随系统")
 
         Button(action: toggleCompleted) {
-            Label(filterTitle, systemImage: showsCompleted ? "checklist" : "checklist.unchecked")
-                .frame(width: 28, height: 28)
-                .background(showsCompleted ? .clear : TodoDesignTokens.selectionTint, in: .rect(cornerRadius: 7))
-                .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .labelStyle(.iconOnly)
-        .font(.title3)
-        .foregroundStyle(showsCompleted ? TodoDesignTokens.secondaryText : TodoDesignTokens.tint)
-        .accessibilityLabel(filterTitle)
-        .accessibilityIdentifier("toggle-completed")
-        .accessibilityValue(showsCompleted ? "全部待办" : "已隐藏完成项")
-        .help(filterTitle)
+            Label(filterTitle, systemImage: showsCompleted ? "checklist" : "checklist.unchecked").frame(width: 28, height: 28)
+                .background(showsCompleted ? .clear : TodoDesignTokens.selectionTint, in: .rect(cornerRadius: 7)).contentShape(
+                    .rect)
+        }.buttonStyle(.plain).labelStyle(.iconOnly).font(.title3).foregroundStyle(
+            showsCompleted ? TodoDesignTokens.secondaryText : TodoDesignTokens.tint
+        ).accessibilityLabel(filterTitle).accessibilityIdentifier("toggle-completed").accessibilityValue(
+            showsCompleted ? "全部待办" : "已隐藏完成项"
+        ).help(filterTitle)
     }
 }

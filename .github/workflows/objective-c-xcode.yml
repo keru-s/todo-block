@@ -19,11 +19,25 @@ env:
 jobs:
   build:
     name: Build
-    runs-on: macos-26
+    permissions:
+      contents: read
+    runs-on: macos-26-intel
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Run architecture checks and background tests
+        env:
+          PR_COMMIT_RANGE: ${{ github.event_name == 'pull_request' && format('{0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha) || '' }}
+        run: |
+          xcrun python3 scripts/benchmarks/ablation.py
+          xcrun python3 scripts/benchmarks/root_ablation.py
+          ./scripts/test.sh
+          ./scripts/verify-test-results.sh build/UnitTests/DerivedData/Logs/Test/*.xcresult
 
       - name: Build Release
         run: |
@@ -34,10 +48,31 @@ jobs:
             -destination 'platform=macOS' \
             -derivedDataPath build/DerivedData \
             CODE_SIGNING_ALLOWED=NO
+          ./scripts/test-release-signature.sh "build/DerivedData/Build/Products/Release/$APP_NAME.app"
+
+  desktop-ui:
+    name: Desktop UI
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
+    runs-on: macos-26-intel
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run UI suite on a dedicated desktop
+        run: |
+          ./scripts/run-ui-tests.sh --dedicated-desktop
+          ./scripts/verify-test-results.sh build/SignedDerivedData/Logs/Test/*.xcresult
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: desktop-ui-results
+          path: build/SignedDerivedData/Logs/Test/*.xcresult
+          retention-days: 7
 
   package:
     name: Package (${{ matrix.name }})
-    runs-on: macos-26
+    runs-on: macos-26-intel
     needs: build
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     strategy:
@@ -92,10 +127,7 @@ jobs:
             --identifier "com.insight.to-do-block" \
             --entitlements "$ENTITLEMENTS" \
             --sign - "$APP"
-          echo "=== Signature ==="
-          codesign -dvvv "$APP"
-          echo "=== Entitlements ==="
-          codesign -d --entitlements - "$APP" || true
+          ./scripts/verify-signature.sh "$APP"
 
       - name: Package app as DMG
         run: |

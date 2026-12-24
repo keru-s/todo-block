@@ -11,12 +11,7 @@ final class TodoTextEditSessionTests: XCTestCase {
     private var actions: TodoEditorEntry!
 
     override func setUp() async throws {
-        let config = ModelConfiguration(isStoredInMemoryOnly: true)
-        container = try ModelContainer(
-            for: TodoItem.self,
-            DaySection.self,
-            configurations: config
-        )
+        container = try TestStore.memory()
         store = TodoStore.shared
         store.reset()
         store.initialize(with: container.mainContext)
@@ -25,6 +20,51 @@ final class TodoTextEditSessionTests: XCTestCase {
             store: store,
             selectionManager: selectionManager
         ).editorEntry
+    }
+
+    func testDetachedInputCannotWriteOrStartHistoryEvenWithMatchingIdentity() {
+        let current = makeFocusedItem(title: "a", cursor: 1)
+        for id in [current.id, UUID()] {
+            let detached = TodoItem(id: id, title: "a")
+            store.textEditSession.apply(event("a", "ab", 1, 2, .insertion), to: detached,
+                                        selectionManager: selectionManager, store: store)
+            XCTAssertEqual(detached.title, "a")
+            XCTAssertEqual(current.title, "a")
+            XCTAssertEqual(selectionManager.cursorPosition, 1)
+            XCTAssertFalse(store.textEditSession.hasPendingSegment)
+            XCTAssertFalse(store.canUndo)
+        }
+    }
+
+    func testUndoKeepsOriginalTimestampAcrossTimeZonesAndStopsAtTextEdit() {
+        let item = makeFocusedItem(title: "a", cursor: 1)
+        let original = item.dayDate.addingTimeInterval(3600)
+        item.dayDate = original
+        let unrelated = store.createItem(title: "other", dayDate: .now)
+        actions.titleChanged(item.id, event("a", "ab", 1, 2, .insertion))
+        actions.titleChanged(item.id, event("ab", "abc", 2, 3, .insertion))
+        XCTAssertTrue(store.undo())
+        XCTAssertEqual(item.title, "a")
+        XCTAssertEqual(item.dayDate, original)
+        XCTAssertNotNil(store.todoItemsCache[unrelated.id])
+        XCTAssertTrue(store.redo())
+        XCTAssertEqual(item.title, "abc")
+        XCTAssertEqual(item.dayDate, original)
+        store.deleteItem(item)
+        XCTAssertTrue(store.undo())
+        XCTAssertEqual(store.todoItemsCache[item.id]?.dayDate, original)
+        XCTAssertTrue(store.undo())
+        XCTAssertEqual(store.todoItemsCache[item.id]?.title, "a")
+    }
+
+    func testFailedEditRegistrationDoesNotUndoAnotherItem() {
+        let item = makeFocusedItem(title: "a", cursor: 1)
+        let other = store.createItem(title: "unrelated", dayDate: .now)
+        actions.titleChanged(item.id, event("a", "ab", 1, 2, .insertion))
+        item.title = "changed externally"
+        XCTAssertFalse(store.undo())
+        XCTAssertNotNil(store.todoItemsCache[other.id])
+        XCTAssertEqual(item.title, "changed externally")
     }
 
     func testContinuousInsertionsSaveImmediatelyAndUndoAsOneStep() {
@@ -78,9 +118,9 @@ final class TodoTextEditSessionTests: XCTestCase {
         store.undoManager.clear()
 
         actions.titleChanged(item.id, event("a", "ab", 1, 2, .insertion))
-        actions.moveFocus(item.id, .down, 2, nil)
+        actions.moveFocus(itemId: item.id, direction: .down, cursorPosition: 2, horizontalOffset: nil)
         XCTAssertEqual(selectionManager.focusedItemId, second.id)
-        actions.moveFocus(second.id, .up, 0, nil)
+        actions.moveFocus(itemId: second.id, direction: .up, cursorPosition: 0, horizontalOffset: nil)
         XCTAssertEqual(selectionManager.focusedItemId, item.id)
         actions.titleChanged(item.id, event("ab", "abc", 2, 3, .insertion))
 
@@ -216,7 +256,7 @@ final class TodoTextEditSessionTests: XCTestCase {
                 kind: .deletion
             )
         )
-        let pasteboard = NSPasteboard.general
+        let pasteboard = TodoListActionModule.pasteboard
         pasteboard.clearContents()
         pasteboard.setString("external", forType: .string)
 

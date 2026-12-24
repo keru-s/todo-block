@@ -1,8 +1,3 @@
-//
-//  TodoEditorRepresentable.swift
-//  todo block
-//
-
 import SwiftUI
 
 struct TodoEditorRepresentable: NSViewControllerRepresentable {
@@ -13,11 +8,8 @@ struct TodoEditorRepresentable: NSViewControllerRepresentable {
     let referenceDay: Date
 
     init(
-        sections: [TodoEditorSectionSnapshot],
-        emptyTitle: String = "暂无待办",
-        editorEntry: TodoEditorEntry = .readOnly,
-        revealRequest: TodoHistoryRevealRequest? = nil,
-        referenceDay: Date = .now
+        sections: [TodoEditorSectionSnapshot], emptyTitle: String = "暂无待办", editorEntry: TodoEditorEntry = .readOnly,
+        revealRequest: TodoHistoryRevealRequest? = nil, referenceDay: Date = .now
     ) {
         self.sections = sections
         self.emptyTitle = emptyTitle
@@ -29,25 +21,14 @@ struct TodoEditorRepresentable: NSViewControllerRepresentable {
     func makeNSViewController(context: Context) -> TodoEditorViewController {
         let controller = TodoEditorViewController()
         controller.update(
-            sections: sections,
-            emptyTitle: emptyTitle,
-            editorEntry: editorEntry,
-            revealRequest: revealRequest,
-            referenceDay: referenceDay
-        )
+            sections: sections, emptyTitle: emptyTitle, editorEntry: editorEntry, revealRequest: revealRequest,
+            referenceDay: referenceDay)
         return controller
     }
 
-    func updateNSViewController(
-        _ nsViewController: TodoEditorViewController,
-        context: Context
-    ) {
+    func updateNSViewController(_ nsViewController: TodoEditorViewController, context: Context) {
         nsViewController.update(
-            sections: sections,
-            emptyTitle: emptyTitle,
-            editorEntry: editorEntry,
-            revealRequest: revealRequest,
-            referenceDay: referenceDay
-        )
+            sections: sections, emptyTitle: emptyTitle, editorEntry: editorEntry, revealRequest: revealRequest,
+            referenceDay: referenceDay)
     }
 }

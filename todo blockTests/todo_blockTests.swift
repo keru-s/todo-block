@@ -1,17 +1,14 @@
-//
-//  todo_blockTests.swift
-//  todo blockTests
-//
-//  Created by 宋科儒 on 2026/1/17.
-//
-
+import AppKit
 import Testing
 @testable import todo_block
 
-struct todo_blockTests {
-
-    @Test func example() async throws {
-        // Write your test here and use APIs like `#expect(...)` to check expected conditions.
+struct BackgroundTestHostTests {
+    @Test @MainActor
+    func runsWithoutTakingOverTheDesktop() {
+        #expect(TodoLaunchMode.current == .backgroundTests)
+        #expect(TodoListActionModule.pasteboard.name != .general)
+        #expect(NSApp.activationPolicy() == .prohibited)
+        #expect(!NSApp.isActive)
+        #expect(!NSApp.windows.contains(where: { $0.isVisible }))
     }
-
 }

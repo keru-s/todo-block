@@ -97,7 +97,7 @@ In the schedule and Long Term, `Tab` skips hidden tasks. If indenting would put 
 
 Choose File → Export Backup (导出备份…) to save tasks and date groups as JSON. On another Mac, choose File → Import Backup (导入备份…) and review the preview before confirming the merge. Tasks missing from the backup stay on the receiving Mac.
 
-The summary on the left counts both tasks and date groups. On the right, **采用** marks the version the app will keep. In this example, the app takes the print review task from the backup and keeps the local task about opening hours. In each case, the most recent edit wins. When the timestamps match but the contents differ, the app keeps the local version.
+The summary on the left counts both tasks and date groups. The preview shows which empty date groups the merge will remove. On the right, **采用** marks the version the app will keep. In this example, the app takes the print review task from the backup and keeps the local task about opening hours. In each case, the most recent edit wins. When the timestamps match but the contents differ, the app keeps the local version.
 
 <img src="docs/images/backup-preview.png" width="800" alt="Import preview showing one addition, one update, one local version kept, and 26 unchanged records. Two comparisons highlight the chosen titles.">
 
@@ -116,25 +116,11 @@ The app uses only Apple frameworks. Clone the [repository](https://github.com/ke
 open "todo block.xcodeproj"
 ```
 
-### From a keystroke to local storage
+### Testing and distribution
 
-1. **Input.** SwiftUI provides the window, navigation, and menu bar. The schedule, Long Term, and the popover share an [AppKit editor](todo%20block/Views/AppKitEditor/). During text composition, Return stays with the input method to confirm the candidate.
-2. **Commands.** The [active list coordinator](todo%20block/Services/ActiveListCommandCoordinator.swift) routes application menu commands to the current list. The toolbar uses the same [action module](todo%20block/Services/TodoListActionModule.swift) to determine which actions are available.
-3. **Moves and undo.** The [group move module](todo%20block/Services/TodoParentChildGroupMoveModule.swift) computes placement for a parent and its descendants. The [undo manager](todo%20block/Services/TodoUndoManager.swift) records related changes together, so one undo can reverse a move across months.
-4. **Persistence.** The main window and popover share [TodoStore](todo%20block/Services/TodoStore.swift) and a local SwiftData container. The [save routine](todo%20block/Services/TodoStore%2BPersistence.swift) batches writes. On failure it keeps edits in memory, warns the user, and retries.
+Run `./run.sh --check` for background tests and signed Debug and sample builds without opening windows. Use `./scripts/test.sh` for background tests alone. Running `./run.sh` launches the daily app. If it is already running, only `--restart` requests that it quit. To inspect drag and drop or text composition, `./scripts/ui-harness/run.sh` opens a separate window with sample data. Set `TODO_DEV_TEAM` to choose a signing team. Use `--build-only` to build the sample without opening a window.
 
-### Test with sample data
-
-Run these commands from the repository root. Set `TODO_DEV_TEAM` to select a different development team.
-
-```bash
-./scripts/run-unit-tests.sh
-./scripts/ui-harness/run.sh
-```
-
-The first command runs unit tests in the background with an in-memory store. Some tests change the clipboard. The second launches the [standalone UI harness](scripts/ui-harness/README.md) for drag and drop, indentation, date changes, text composition, save failures, and import previews. Relaunch the harness to reset its sample tasks.
-
-[Build and verification notes](AGENTS.md) · [Architecture](docs/agents/architecture.md) · [Domain terms](CONTEXT.md) · [Packaging](PACKAGING.md) · [Release workflow](.github/workflows/objective-c-xcode.yml)
+[Build and Release](.github/workflows/objective-c-xcode.yml) runs desktop tests for pull requests on a separate Mac. To try a disk image without publishing a release, run the workflow on a branch and download the artifact for your processor.
 
 ## License
 
