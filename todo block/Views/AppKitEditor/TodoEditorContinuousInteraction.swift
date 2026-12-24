@@ -6,11 +6,6 @@
 import CoreGraphics
 import Foundation
 
-/// 编辑器里一次需要连续接收输入的交互类型。
-///
-/// 跨项拖选和待办拖动目前仍由不同的业务入口处理，但它们共享同一个
-/// 生命周期。这个枚举让编辑器可以拒绝第二个同时开始的连续交互，而不
-/// 把两种交互的业务规则混在一起。
 enum TodoEditorContinuousInteractionKind: Equatable {
     case crossItemSelection
     case itemDrag
@@ -41,15 +36,6 @@ struct TodoEditorContinuousInteractionToken: Hashable {
     }
 }
 
-/// 管理编辑器内所有连续交互的共同生命周期。
-///
-/// 这个对象不决定选择范围、自动滚动或移动目标；那些规则继续由
-/// `SelectionManager`、编辑器几何和各自的动作负责人处理。它只负责：
-///
-/// - 同一个编辑器同时只允许一个连续交互；
-/// - 为每次交互发放 token；
-/// - 记录跨项拖选的起始项、分组、最后有效鼠标位置和目标；
-/// - 结束、取消后让迟到事件失效。
 @MainActor
 final class TodoEditorContinuousInteraction {
     struct ActiveState: Equatable {
@@ -71,31 +57,6 @@ final class TodoEditorContinuousInteraction {
 
     var isActive: Bool {
         activeState != nil
-    }
-
-    var activeKind: TodoEditorContinuousInteractionKind? {
-        activeState?.kind
-    }
-
-    var lastValidLocation: CGPoint? {
-        activeState?.lastValidLocation
-    }
-
-    /// 鼠标当前所在位置。它可能暂时没有命中有效目标，主要供自动滚动使用。
-    var lastLocation: CGPoint? {
-        activeState?.lastLocation
-    }
-
-    var targetItemId: UUID? {
-        activeState?.targetItemId
-    }
-
-    var targetSidebarDestination: SidebarDestination? {
-        activeState?.targetSidebarDestination
-    }
-
-    var lastValidDrop: TodoEditorDropRequest? {
-        activeState?.lastValidDrop
     }
 
     @discardableResult
@@ -157,48 +118,25 @@ final class TodoEditorContinuousInteraction {
         validDrop: TodoEditorDropRequest? = nil,
         sidebarDestination: SidebarDestination? = nil
     ) -> Bool {
-        guard var state = activeState,
-              state.token == token,
-              itemId == nil || itemId == state.itemId
-        else { return false }
+        guard accepts(token: token, itemId: itemId) else { return false }
 
         if let location {
-            state.lastLocation = location
+            activeState?.lastLocation = location
         }
         if let targetItemId {
-            state.targetItemId = targetItemId
-            state.targetSidebarDestination = nil
+            activeState?.targetItemId = targetItemId
+            activeState?.targetSidebarDestination = nil
             if let location {
-                state.lastValidLocation = location
+                activeState?.lastValidLocation = location
             }
             if let validDrop {
-                state.lastValidDrop = validDrop
+                activeState?.lastValidDrop = validDrop
             }
         }
         if let sidebarDestination {
-            state.targetSidebarDestination = sidebarDestination
-            state.targetItemId = nil
+            activeState?.targetSidebarDestination = sidebarDestination
+            activeState?.targetItemId = nil
         }
-        activeState = state
-        return true
-    }
-
-    /// 记录鼠标当前位置，但不把它当成可提交落点。
-    ///
-    /// 拖到编辑区外时仍需要继续自动滚动；这和“最后有效位置”是两个不同
-    /// 的概念，因此不能通过 `update(... targetItemId: nil)` 伪造一个目标。
-    @discardableResult
-    func updateLocation(
-        token: TodoEditorContinuousInteractionToken,
-        itemId: UUID? = nil,
-        location: CGPoint
-    ) -> Bool {
-        guard var state = activeState,
-              state.token == token,
-              itemId == nil || itemId == state.itemId
-        else { return false }
-        state.lastLocation = location
-        activeState = state
         return true
     }
 
@@ -207,12 +145,8 @@ final class TodoEditorContinuousInteraction {
         token: TodoEditorContinuousInteractionToken,
         itemId: UUID? = nil
     ) -> Bool {
-        guard var state = activeState,
-              state.token == token,
-              itemId == nil || itemId == state.itemId
-        else { return false }
-        state.targetSidebarDestination = nil
-        activeState = state
+        guard accepts(token: token, itemId: itemId) else { return false }
+        activeState?.targetSidebarDestination = nil
         return true
     }
 
@@ -222,14 +156,10 @@ final class TodoEditorContinuousInteraction {
         token: TodoEditorContinuousInteractionToken,
         itemId: UUID? = nil
     ) -> Bool {
-        guard var state = activeState,
-              state.token == token,
-              itemId == nil || itemId == state.itemId
-        else { return false }
-        state.targetItemId = nil
-        state.targetSidebarDestination = nil
-        state.lastValidDrop = nil
-        activeState = state
+        guard accepts(token: token, itemId: itemId) else { return false }
+        activeState?.targetItemId = nil
+        activeState?.targetSidebarDestination = nil
+        activeState?.lastValidDrop = nil
         return true
     }
 
@@ -258,11 +188,5 @@ final class TodoEditorContinuousInteraction {
     @discardableResult
     func cancel(token: TodoEditorContinuousInteractionToken) -> Bool {
         end(token: token)
-    }
-
-    /// 用于编辑器内容消失或控制器销毁时的收尾。之后原先保存的 token
-    /// 不会再匹配任何事件。
-    func clear() {
-        activeState = nil
     }
 }

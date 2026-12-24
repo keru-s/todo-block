@@ -4,6 +4,45 @@ import XCTest
 
 @MainActor
 final class TodoEditorContinuousInteractionTests: XCTestCase {
+    func testAllInteractionTransitionsRespectOwnershipAndExpiration() throws {
+        let kinds: [TodoEditorContinuousInteractionKind] = [.itemDrag, .crossItemSelection]
+        for oldKind in kinds {
+            for currentKind in kinds {
+                for cancelled in [false, true] {
+                    let state = TodoEditorContinuousInteraction()
+                    let id = UUID(), other = UUID()
+                    let old = try XCTUnwrap(state.begin(kind: oldKind, itemId: id))
+                    XCTAssertTrue(cancelled ? state.cancel(token: old) : state.end(token: old))
+                    let current = try XCTUnwrap(state.begin(kind: currentKind, itemId: id))
+                    let initial = state.activeState
+                    for kind in kinds { XCTAssertNil(state.begin(kind: kind, itemId: other)) }
+                    for token in [old, current] {
+                        for item in [nil, id, other] {
+                            let allowed = token == current && (item == nil || item == id)
+                            for kind in kinds {
+                                XCTAssertEqual(state.accepts(token: token, itemId: item, kind: kind),
+                                               allowed && kind == currentKind)
+                            }
+                            let previous = state.activeState
+                            XCTAssertEqual(state.update(token: token, itemId: item, targetItemId: other), allowed)
+                            XCTAssertEqual(state.update(token: token, itemId: item, sidebarDestination: .longTerm), allowed)
+                            XCTAssertEqual(state.clearSidebarTarget(token: token, itemId: item), allowed)
+                            XCTAssertEqual(state.invalidateTarget(token: token, itemId: item), allowed)
+                            if !allowed { XCTAssertEqual(state.activeState, previous) }
+                            XCTAssertEqual(state.activeState?.token, initial?.token)
+                            XCTAssertEqual(state.activeState?.itemId, initial?.itemId)
+                        }
+                    }
+                    XCTAssertFalse(state.cancel(token: old))
+                    XCTAssertFalse(state.end(token: old))
+                    XCTAssertTrue(state.end(token: current))
+                    XCTAssertFalse(state.update(token: current))
+                    XCTAssertNil(state.activeState)
+                }
+            }
+        }
+    }
+
     func testOnlyOneContinuousInteractionCanBeActive() {
         let interaction = TodoEditorContinuousInteraction()
         let itemId = UUID()
@@ -17,7 +56,7 @@ final class TodoEditorContinuousInteractionTests: XCTestCase {
 
         XCTAssertNotNil(selectionToken)
         XCTAssertNil(interaction.beginItemDrag(itemId: UUID()))
-        XCTAssertEqual(interaction.activeKind, .crossItemSelection)
+        XCTAssertEqual(interaction.activeState?.kind, .crossItemSelection)
         XCTAssertEqual(interaction.activeState?.itemId, itemId)
         XCTAssertEqual(interaction.activeState?.sectionId, sectionId)
     }
@@ -41,8 +80,8 @@ final class TodoEditorContinuousInteractionTests: XCTestCase {
                 targetItemId: UUID()
             )
         )
-        let lastValidLocation = interaction.lastValidLocation
-        let targetItemId = interaction.targetItemId
+        let lastValidLocation = interaction.activeState?.lastValidLocation
+        let targetItemId = interaction.activeState?.targetItemId
 
         XCTAssertTrue(
             interaction.update(
@@ -52,8 +91,8 @@ final class TodoEditorContinuousInteractionTests: XCTestCase {
                 targetItemId: nil
             )
         )
-        XCTAssertEqual(interaction.lastValidLocation, lastValidLocation)
-        XCTAssertEqual(interaction.targetItemId, targetItemId)
+        XCTAssertEqual(interaction.activeState?.lastValidLocation, lastValidLocation)
+        XCTAssertEqual(interaction.activeState?.targetItemId, targetItemId)
     }
 
     func testEndingOrCancellingMakesLateEventsNoOps() throws {
@@ -85,7 +124,7 @@ final class TodoEditorContinuousInteractionTests: XCTestCase {
         XCTAssertTrue(interaction.cancel(token: selectionToken))
         let itemDragToken = try XCTUnwrap(interaction.beginItemDrag(itemId: UUID()))
         XCTAssertNotEqual(selectionToken, itemDragToken)
-        XCTAssertEqual(interaction.activeKind, .itemDrag)
+        XCTAssertEqual(interaction.activeState?.kind, .itemDrag)
     }
 
     func testItemDragKeepsLastValidDropWhenPointerLeavesTheEditor() throws {
@@ -111,19 +150,19 @@ final class TodoEditorContinuousInteractionTests: XCTestCase {
                 validDrop: drop
             )
         )
-        XCTAssertEqual(interaction.lastValidDrop, drop)
+        XCTAssertEqual(interaction.activeState?.lastValidDrop, drop)
 
         let outsideLocation = CGPoint(x: 900, y: 1_200)
         XCTAssertTrue(
-            interaction.updateLocation(
+            interaction.update(
                 token: token,
                 itemId: itemId,
                 location: outsideLocation
             )
         )
-        XCTAssertEqual(interaction.lastLocation, outsideLocation)
-        XCTAssertEqual(interaction.lastValidDrop, drop)
-        XCTAssertEqual(interaction.lastValidLocation, CGPoint(x: 40, y: 50))
+        XCTAssertEqual(interaction.activeState?.lastLocation, outsideLocation)
+        XCTAssertEqual(interaction.activeState?.lastValidDrop, drop)
+        XCTAssertEqual(interaction.activeState?.lastValidLocation, CGPoint(x: 40, y: 50))
     }
 
     func testInvalidatingAnItemDragTargetClearsTargetAndLateEventsAreIgnored() throws {
@@ -132,11 +171,11 @@ final class TodoEditorContinuousInteractionTests: XCTestCase {
         let token = try XCTUnwrap(interaction.beginItemDrag(itemId: itemId))
 
         XCTAssertTrue(interaction.invalidateTarget(token: token, itemId: itemId))
-        XCTAssertNil(interaction.targetItemId)
-        XCTAssertNil(interaction.lastValidDrop)
+        XCTAssertNil(interaction.activeState?.targetItemId)
+        XCTAssertNil(interaction.activeState?.lastValidDrop)
         XCTAssertTrue(interaction.cancel(token: token))
         XCTAssertFalse(
-            interaction.updateLocation(
+            interaction.update(
                 token: token,
                 itemId: itemId,
                 location: .zero
@@ -158,11 +197,11 @@ final class TodoEditorContinuousInteractionTests: XCTestCase {
                 sidebarDestination: destination
             )
         )
-        XCTAssertEqual(interaction.targetSidebarDestination, destination)
-        XCTAssertNil(interaction.targetItemId)
+        XCTAssertEqual(interaction.activeState?.targetSidebarDestination, destination)
+        XCTAssertNil(interaction.activeState?.targetItemId)
 
         XCTAssertTrue(interaction.clearSidebarTarget(token: token, itemId: itemId))
-        XCTAssertNil(interaction.targetSidebarDestination)
+        XCTAssertNil(interaction.activeState?.targetSidebarDestination)
         XCTAssertTrue(interaction.cancel(token: token))
     }
 }

@@ -116,24 +116,11 @@ The app uses only Apple frameworks. Clone the [repository](https://github.com/ke
 open "todo block.xcodeproj"
 ```
 
-### From a keystroke to local storage
+### Testing and distribution
 
-1. **Input.** SwiftUI provides the window, navigation, and menu bar. The schedule, Long Term, and the popover share an [AppKit editor](todo%20block/Views/AppKitEditor/). During text composition, Return stays with the input method to confirm the candidate.
-2. **Commands.** The [active list coordinator](todo%20block/Services/ActiveListCommandCoordinator.swift) routes application menu commands to the current list. The toolbar uses the same [action module](todo%20block/Services/TodoListActionModule.swift) to determine which actions are available.
-3. **Moves and undo.** The [group move module](todo%20block/Services/TodoParentChildGroupMoveModule.swift) computes placement for a parent and its descendants. The [undo manager](todo%20block/Services/TodoUndoManager.swift) records related changes together, so one undo can reverse a move across months.
-4. **Persistence.** The main window and popover share [TodoStore](todo%20block/Services/TodoStore.swift) and a local SwiftData container. The [save routine](todo%20block/Services/TodoStore%2BPersistence.swift) batches writes. On failure it keeps edits in memory, warns the user, and retries.
+Run `./scripts/test.sh` for background tests. To inspect drag and drop or text composition, `./scripts/ui-harness/run.sh` opens a separate window with sample data. Set `TODO_DEV_TEAM` to choose a signing team. Use `--build-only` to build the sample without opening a window.
 
-### Test with sample data
-
-Run these commands from the repository root. Set `TODO_DEV_TEAM` to select a different development team.
-
-```bash
-./scripts/test.sh
-```
-
-This runs architecture checks, unit tests, and AppKit integration tests in the background with an in-memory store and a private pasteboard. Use the [standalone UI harness](scripts/ui-harness/README.md) for manual checks. The Desktop UI job runs pointer, menu, and system dialog tests on a separate macOS runner for pull requests.
-
-[Build and verification notes](docs/agents/dev-machine-setup.md) · [Architecture](docs/agents/architecture.md) · [Domain terms](CONTEXT.md) · [Packaging](PACKAGING.md) · [Release workflow](.github/workflows/objective-c-xcode.yml)
+[Build and Release](.github/workflows/objective-c-xcode.yml) runs desktop tests for pull requests on a separate Mac. To try a disk image without publishing a release, run the workflow on a branch and download the artifact for your processor.
 
 ## License
 

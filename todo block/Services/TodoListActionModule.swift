@@ -105,7 +105,7 @@ final class TodoListActionModule {
                 prepareForExternalAction()
                 selectionManager.handleSelect(
                     item: item,
-                    extendingIn: shiftPressed ? selectionIDs(for: item) : nil,
+                    extendingIn: shiftPressed ? selectionIDs(for: item, id: itemId) : nil,
                     cursorPosition: cursorPosition
                 )
             },
@@ -132,7 +132,7 @@ final class TodoListActionModule {
                       let item = self.store.todoItemsCache[itemId]
                 else { return }
                 selectionManager.updateDragSelection(
-                    to: item, orderedIDs: selectionIDs(for: item)
+                    to: item, orderedIDs: selectionIDs(for: item, id: itemId)
                 )
             },
             endDragSelection: { [self] in
@@ -337,19 +337,10 @@ final class TodoListActionModule {
                   store.todoItemsCache[focusedItemId] != nil
             else { return .unavailable(nil) }
             return .available
-        case .moveUp:
-            if activeTextView?.isComposingText == true {
-                return .unavailable(nil)
-            }
+        case .moveUp, .moveDown:
+            guard activeTextView?.isComposingText != true else { return .unavailable(nil) }
             return parentChildGroupMoveModule.availability(
-                for: .moveSelectedGroups(direction: .up)
-            )
-        case .moveDown:
-            if activeTextView?.isComposingText == true {
-                return .unavailable(nil)
-            }
-            return parentChildGroupMoveModule.availability(
-                for: .moveSelectedGroups(direction: .down)
+                for: .moveSelectedGroups(direction: command == .moveUp ? .up : .down)
             )
         case .undo:
             if activeTextView?.hasUncommittedTextInput == true {
@@ -440,46 +431,26 @@ final class TodoListActionModule {
         }
 
         switch command {
-        case .copy:
+        case .copy, .cut:
             prepareForExternalAction()
-            if let activeTextView {
-                if Self.pasteboard.name != .general {
-                    return activeTextView.writeSelection(
-                        to: Self.pasteboard, types: activeTextView.writablePasteboardTypes
-                    ) ? .performed : .noChange
+            if let text = activeTextView {
+                if Self.pasteboard.name == .general {
+                    if command == .cut { text.cut(nil) } else { text.copy(nil) }
+                } else {
+                    guard text.writeSelection(to: Self.pasteboard, types: text.writablePasteboardTypes)
+                    else { return .noChange }
+                    if command == .cut { text.delete(nil) }
                 }
-                activeTextView.copy(nil)
                 return .performed
             }
-            guard let markdown = exportedMarkdown else { return .noChange }
+            guard let scope = commandScope,
+                  let markdown = store.exportMarkdown(scope: scope, selection: clipboardSelection)
+            else { return .noChange }
             Self.pasteboard.clearContents()
-            return Self.pasteboard.setString(markdown, forType: .string)
-                ? .performed
-                : .noChange
-        case .cut:
-            prepareForExternalAction()
-            if let activeTextView {
-                if Self.pasteboard.name != .general {
-                    guard activeTextView.writeSelection(
-                        to: Self.pasteboard, types: activeTextView.writablePasteboardTypes
-                    ) else { return .noChange }
-                    activeTextView.delete(nil)
-                    return .performed
-                }
-                activeTextView.cut(nil)
-                return .performed
-            }
-            guard let markdown = exportedMarkdown else { return .noChange }
-            Self.pasteboard.clearContents()
-            guard Self.pasteboard.setString(markdown, forType: .string) else {
-                return .noChange
-            }
-            let itemIds = commandScope.map {
-                store.clipboardItemIds(scope: $0, selection: clipboardSelection)
-            } ?? []
-            return selectionManager.deleteItems(itemIds, store: store)
-                ? .performed
-                : .noChange
+            guard Self.pasteboard.setString(markdown, forType: .string) else { return .noChange }
+            guard command == .cut else { return .performed }
+            let ids = store.clipboardItemIds(scope: scope, selection: clipboardSelection)
+            return selectionManager.deleteItems(ids, store: store) ? .performed : .noChange
         case .paste:
             prepareForExternalAction()
             if let activeTextView {
@@ -513,32 +484,19 @@ final class TodoListActionModule {
         case .toggleCompletion:
             guard let focusedItemId = selectionManager.focusedItemId else { return .noChange }
             return toggleCompleted(itemId: focusedItemId)
-        case .moveUp:
-            prepareForExternalAction()
+        case .moveUp, .moveDown:
             return parentChildGroupMoveModule.execute(
-                .moveSelectedGroups(direction: .up)
+                .moveSelectedGroups(direction: command == .moveUp ? .up : .down)
             )
-        case .moveDown:
+        case .undo, .redo:
             prepareForExternalAction()
-            return parentChildGroupMoveModule.execute(
-                .moveSelectedGroups(direction: .down)
-            )
-        case .undo:
-            prepareForExternalAction()
-            guard let execution = store.undo(displayScope: historyDisplayScope) else {
-                return historyExecutionFailure(for: .undo)
+            let result = command == .undo ? store.undo(displayScope: historyDisplayScope)
+                                          : store.redo(displayScope: historyDisplayScope)
+            guard let result else {
+                return commandScope?.isDaily == true ? .rejected(.openMainWindowForHistory) : .noChange
             }
-            if let result = execution.presentationResult {
-                TodoHistoryPresentationCoordinator.shared.present(result)
-            }
-            return .performed
-        case .redo:
-            prepareForExternalAction()
-            guard let execution = store.redo(displayScope: historyDisplayScope) else {
-                return historyExecutionFailure(for: .redo)
-            }
-            if let result = execution.presentationResult {
-                TodoHistoryPresentationCoordinator.shared.present(result)
+            if let request = result.presentationResult {
+                TodoHistoryPresentationCoordinator.shared.present(request)
             }
             return .performed
         }
@@ -568,23 +526,6 @@ final class TodoListActionModule {
         commandScope?.isDaily == true
             ? .today(on: todayProvider())
             : .all
-    }
-
-    private func historyExecutionFailure(
-        for command: TodoListCommand
-    ) -> TodoListActionResult {
-        guard commandScope?.isDaily == true else { return .noChange }
-        switch command {
-        case .undo, .redo:
-            return .rejected(.openMainWindowForHistory)
-        default:
-            return .noChange
-        }
-    }
-
-    private var exportedMarkdown: String? {
-        guard let commandScope else { return nil }
-        return store.exportMarkdown(scope: commandScope, selection: clipboardSelection)
     }
 
     private var activeTextView: TodoEditorTextView? {
@@ -712,20 +653,18 @@ final class TodoListActionModule {
     }
 
     // 只复用同一列表上一次范围查询。成员、顺序、筛选和时区变化时重新读取。
-    private var lastRange: (version: Int, destination: TodoDropDestination, calendar: Calendar,
+    private var lastRange: (version: Int, calendar: Calendar,
                             hidesCompleted: Bool, ids: [UUID])?
 
-    private func selectionIDs(for item: TodoItem) -> [UUID] {
-        let destination = store.destination(for: item)
+    private func selectionIDs(for item: TodoItem, id: UUID) -> [UUID] {
         let calendar = Calendar.current
         let hidden = selectionManager.hidesCompletedItems
         if let lastRange, lastRange.version == store.refreshTrigger,
-           lastRange.destination == destination, lastRange.calendar == calendar,
-           lastRange.hidesCompleted == hidden {
+           lastRange.calendar == calendar, lastRange.hidesCompleted == hidden, lastRange.ids.contains(id) {
             return lastRange.ids
         }
-        let ids = selectionManager.visibleItems(in: store.items(in: destination)).map(\.id)
-        lastRange = (store.refreshTrigger, destination, calendar, hidden, ids)
+        let ids = selectionManager.visibleItems(in: store.items(in: store.destination(for: item))).map(\.id)
+        lastRange = (store.refreshTrigger, calendar, hidden, ids)
         return ids
     }
 
@@ -738,7 +677,7 @@ final class TodoListActionModule {
         guard let item = store.todoItemsCache[itemId] else { return }
         let previous = selectionManager.focusedItemId
         selectionManager.moveFocus(
-            direction, from: item, orderedIDs: selectionIDs(for: item),
+            direction, from: item, orderedIDs: selectionIDs(for: item, id: itemId),
             cursorPosition: cursorPosition, preferredHorizontalOffset: horizontalOffset
         )
         if selectionManager.focusedItemId != previous { store.flushPendingTextEdit() }

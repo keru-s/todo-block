@@ -66,8 +66,9 @@ extension TodoStore {
         replacingTitle: String? = nil, manager: SelectionManager?,
         selection: TodoTextSelection? = nil, action: String = "新建"
     ) -> TodoItem? {
-        let rows = items(in: .init(kind: kind, date: day))
-        let anchorIndex = anchor.flatMap { item in rows.firstIndex { $0.id == item.id } }
+        let ordered = orderedRows(in: .init(kind: kind, date: day))
+        let rows = ordered.map(\.item)
+        let anchorIndex = anchor.map(\.id).flatMap { id in ordered.firstIndex { $0.id == id } }
         if replacingTitle != nil || indent == nil {
             guard let anchorIndex, rows[anchorIndex] === anchor else { return nil }
         }
@@ -78,14 +79,14 @@ extension TodoStore {
         } else {
             guard let anchor else { return nil }
             // 回车紧邻父项插入时，跟随第一个子项。空行继续同级。
-            let hasChildren = index < rows.count && (replacingTitle != nil || !anchor.title.isEmpty)
+            let hasChildren = index < rows.count && rows[index].indentLevel > 0 && (replacingTitle != nil || !anchor.title.isEmpty)
                 && TodoHierarchyBlockEngine.normalizedIndentLevels(in: rows)[index - 1] < rows[index].indentLevel
             depth = min(anchor.indentLevel + (hasChildren ? 1 : 0), TodoItem.maxIndentLevel)
         }
-        let order = TodoInsertionOrder(count: 1, at: index, in: rows, by: \.sortOrder)
+        let order = TodoInsertionOrder(count: 1, at: index, in: ordered, by: \.order)
         let snapshot = TodoItemSnapshot(
             title: title, isCompleted: completed, indentLevel: depth, sortOrder: order.inserted[0],
-            containerKindRaw: kind.rawValue, dayDate: Calendar.current.startOfDay(for: day)
+            containerKindRaw: kind.rawValue, dayDate: day
         )
         let selections: [TodoSelectionTransition] = manager.map { manager in
             let previous = selection.map {
@@ -166,8 +167,7 @@ extension TodoStore {
     func restoreItems(from snapshots: [TodoItemSnapshot]) -> Bool {
         guard snapshots.isEmpty == false else { return true }
         // 只有同一身份的待删除记录会和 SwiftData 唯一键冲突。新行沿用合并保存。
-        let deleted = modelContext?.deletedModelsArray.compactMap { ($0 as? TodoItem)?.id } ?? []
-        if !deleted.isEmpty, !Set(deleted).isDisjoint(with: snapshots.map(\.id)), !flushPendingChangesSync() {
+        if snapshots.contains(where: { pendingDeletionIDs.contains($0.id) }), !flushPendingChangesSync() {
             return restoreItemsAfterFailedSave(
                 existingSnapshots: todoItemsCache.values.map(TodoItemSnapshot.init(from:)),
                 restoredSnapshots: snapshots
@@ -341,12 +341,14 @@ extension TodoStore {
         in destination: TodoDropDestination,
         isCompleted: Bool
     ) {
-        let snapshots = items(in: destination).map(TodoItemSnapshot.init(from:))
-        let transitions = TodoCompletionRule.transitions(
-            in: snapshots,
-            for: itemIds,
-            isCompleted: isCompleted
-        )
+        let rows = orderedRows(in: destination)
+        let input = rows.map {
+            TodoCompletionRule.Row(id: $0.id, indentLevel: $0.item.indentLevel,
+                                   isCompleted: $0.item.isCompleted, sortOrder: $0.order)
+        }
+        let transitions = TodoCompletionRule.transitions(in: input, for: itemIds, isCompleted: isCompleted) {
+            TodoItemSnapshot(from: rows[$0].item)
+        }
         guard !transitions.isEmpty else { return }
         undoManager.perform(
             TodoOperationUnit(actionName: "勾选", itemTransitions: transitions),

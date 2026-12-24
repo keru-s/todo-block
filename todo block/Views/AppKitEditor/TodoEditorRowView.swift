@@ -25,6 +25,12 @@ final class TodoEditorRowView: NSView {
     private var textSelectionAnchor: Int?
     private var prefersRowFirstResponder = false
     private var lastStyledCompleted: Bool?
+    private var lastUrgent = false
+    private var lastAccess: TodoEditorAccess?
+    private static let unchecked = NSImage(systemSymbolName: "square", accessibilityDescription: "未完成")?
+        .withSymbolConfiguration(.init(textStyle: .title2))
+    private static let checked = NSImage(systemSymbolName: "checkmark.square.fill", accessibilityDescription: "已完成")?
+        .withSymbolConfiguration(.init(textStyle: .title2))
     private var focusUpdateVersion = 0
     private var isHovering = false
 
@@ -37,11 +43,11 @@ final class TodoEditorRowView: NSView {
     var onSelectionDragEnded: ((NSPoint?, TodoEditorContinuousInteractionToken) -> Void)?
     var onSelectionDragCancelled: ((TodoEditorContinuousInteractionToken) -> Void)?
 
-    init(snapshot: TodoEditorItemSnapshot, editorEntry: TodoEditorEntry) {
+    init(snapshot: TodoEditorItemSnapshot, editorEntry: TodoEditorEntry, isUrgent: Bool = false) {
         self.editorEntry = editorEntry
         super.init(frame: .zero)
         configureViewHierarchy()
-        apply(snapshot: snapshot)
+        apply(snapshot: snapshot, isUrgent: isUrgent)
     }
 
     @available(*, unavailable)
@@ -240,26 +246,30 @@ final class TodoEditorRowView: NSView {
         latestSnapshot = snapshot
         itemId = snapshot.id
 
-        let indentWidth = CGFloat(snapshot.indentLevel) * TodoDesignTokens.indentWidth
-        if let indentConstraint {
-            indentConstraint.constant = indentWidth
-        } else {
-            indentConstraint = indentSpacer.widthAnchor.constraint(equalToConstant: indentWidth)
-            indentConstraint?.isActive = true
+        if previousSnapshot?.indentLevel != snapshot.indentLevel {
+            let width = CGFloat(snapshot.indentLevel) * TodoDesignTokens.indentWidth
+            if let indentConstraint {
+                indentConstraint.constant = width
+            } else {
+                indentConstraint = indentSpacer.widthAnchor.constraint(equalToConstant: width)
+                indentConstraint?.isActive = true
+            }
         }
-
-        let symbolName = snapshot.isCompleted ? "checkmark.square.fill" : "square"
-        completionButton.image = NSImage(
-            systemSymbolName: symbolName,
-            accessibilityDescription: snapshot.isCompleted ? "已完成" : "未完成"
-        )?.withSymbolConfiguration(.init(textStyle: .title2))
-        let completedColor = isUrgent ? TodoDesignTokens.urgent : TodoDesignTokens.accent
-        completionButton.contentTintColor = snapshot.isCompleted ? completedColor : TodoDesignTokens.outline
-        completionButton.isEnabled = editorEntry.access.isEditable
-        completionButton.toolTip = editorEntry.access.isEditable ? nil : "只读列表"
-        handleView.isHidden = editorEntry.access.isEditable == false
-        titleTextView.isEditable = editorEntry.access.isEditable
-        titleTextView.isSelectable = true
+        if previousSnapshot?.isCompleted != snapshot.isCompleted || lastUrgent != isUrgent {
+            lastUrgent = isUrgent
+            completionButton.image = snapshot.isCompleted ? Self.checked : Self.unchecked
+            let tint = isUrgent ? TodoDesignTokens.urgent : TodoDesignTokens.accent
+            completionButton.contentTintColor = snapshot.isCompleted ? tint : TodoDesignTokens.outline
+        }
+        if lastAccess != editorEntry.access {
+            lastAccess = editorEntry.access
+            let editable = editorEntry.access.isEditable
+            completionButton.isEnabled = editable
+            completionButton.toolTip = editable ? nil : "只读列表"
+            handleView.isHidden = !editable
+            titleTextView.isEditable = editable
+            titleTextView.isSelectable = true
+        }
 
         var didReplaceText = false
         if titleTextView.string != snapshot.title && isComposingText == false {
@@ -280,7 +290,7 @@ final class TodoEditorRowView: NSView {
         }
 
         // 形成多选即退出文字编辑状态：焦点行持有行级焦点，不再调度文字焦点，
-        // 复制/剪切/粘贴等命令随即作用于整条待办（见 CONTEXT.md「文字编辑状态」）。
+        // 复制/剪切/粘贴等命令随即作用于整条待办。
         // 条目级操作的承接态（focusesText == false，如多选删除后）同样行持焦。
         if snapshot.isFocused,
            prefersRowFirstResponder || editorEntry.hasMultipleSelection
@@ -300,27 +310,16 @@ final class TodoEditorRowView: NSView {
                 || (didReplaceText || didRecordedTextSelectionChange)
                     && titleTextView.selectedRange() != desiredRange
             {
-                if window?.firstResponder === titleTextView {
+                let applyFocus = { [weak self] in
+                    guard let self, itemId == snapshot.id, focusUpdateVersion == currentFocusUpdateVersion else { return }
                     titleTextView.focus(
-                        cursorPosition: snapshot.cursorPosition,
-                        selectionLength: snapshot.textSelectionLength,
+                        cursorPosition: snapshot.cursorPosition, selectionLength: snapshot.textSelectionLength,
                         preferredHorizontalOffset: snapshot.preferredHorizontalOffset,
                         verticalMoveDirection: snapshot.verticalMoveDirection
                     )
-                } else {
-                    Task { @MainActor [weak self] in
-                        guard let self,
-                              self.itemId == snapshot.id,
-                              focusUpdateVersion == currentFocusUpdateVersion
-                        else { return }
-                        titleTextView.focus(
-                            cursorPosition: snapshot.cursorPosition,
-                            selectionLength: snapshot.textSelectionLength,
-                            preferredHorizontalOffset: snapshot.preferredHorizontalOffset,
-                            verticalMoveDirection: snapshot.verticalMoveDirection
-                        )
-                    }
                 }
+                if window?.firstResponder === titleTextView { applyFocus() }
+                else { Task { @MainActor in applyFocus() } }
             }
         } else if snapshot.isFocused == false {
             prefersRowFirstResponder = false

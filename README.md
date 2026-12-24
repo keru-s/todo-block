@@ -116,24 +116,11 @@ ToDo Block 是一款原生 macOS 待办应用。像写提纲一样拆分任务�
 open "todo block.xcodeproj"
 ```
 
-### 从键盘输入到本地保存
+### 测试和分发
 
-1. **输入**　SwiftUI 负责主窗口、导航和菜单栏。日程、长期和弹窗共用 [AppKit 编辑器](todo%20block/Views/AppKitEditor/)。输入法组词时，编辑器把回车留给输入法确认候选词。
-2. **命令**　[活动列表协调器](todo%20block/Services/ActiveListCommandCoordinator.swift)将应用菜单命令交给当前列表。[列表操作模块](todo%20block/Services/TodoListActionModule.swift)统一判断操作能否执行，工具栏也复用这套逻辑。
-3. **移动与撤销**　[父子组移动](todo%20block/Services/TodoParentChildGroupMoveModule.swift)计算整组的目标位置。[撤销管理器](todo%20block/Services/TodoUndoManager.swift)将关联变化记为一次操作，跨月移动后也能整组撤回。
-4. **持久化**　主窗口和弹窗共用 [TodoStore](todo%20block/Services/TodoStore.swift) 和本地 SwiftData 容器。[保存流程](todo%20block/Services/TodoStore%2BPersistence.swift)会合并短时间内的写入，失败时保留当前编辑、提示用户并重试。
+`./scripts/test.sh` 在后台运行测试。手动查看拖放或输入法组词时，`./scripts/ui-harness/run.sh` 会打开独立的样例窗口。用 `TODO_DEV_TEAM` 指定签名团队，加 `--build-only` 可只构建样例。
 
-### 用样例验证改动
-
-在仓库根目录运行。需要指定签名团队时，先设置环境变量 `TODO_DEV_TEAM`。
-
-```bash
-./scripts/test.sh
-```
-
-默认在后台运行架构检查、逻辑测试和 AppKit 集成测试。测试使用内存库和专用剪贴板。需要手动检查拖放、组词或跨日时，用[独立界面样例](scripts/ui-harness/README.md)。需要真实鼠标和系统面板的用例由 PR 的 Desktop UI 任务在独立 macOS 桌面运行。
-
-[构建与验证约定](docs/agents/dev-machine-setup.md) · [架构说明](docs/agents/architecture.md) · [领域术语](CONTEXT.md) · [打包与分发](PACKAGING.md) · [发布工作流](.github/workflows/objective-c-xcode.yml)
+[Build and Release](.github/workflows/objective-c-xcode.yml) 在独立的 Mac 上为 PR 运行桌面测试。试用安装包时，可从分支手动运行该工作流，下载对应芯片的 DMG。分支构建不会发布版本。
 
 ## 许可证
 

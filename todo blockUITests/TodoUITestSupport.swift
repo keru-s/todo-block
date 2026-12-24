@@ -7,6 +7,23 @@ private let todoBundleID = "com.insight.to-do-block"
 private enum DesktopTestError: Error { case existingTodoInstance }
 
 extension XCTestCase {
+    /// 系统可能在 XCTest 操作返回后才发布新的按键状态或辅助功能快照。
+    @MainActor
+    func waitForDesktopState<Value: Equatable>(
+        _ name: String, whilePending: (Value) -> Bool, read: () -> Value
+    ) -> Value {
+        let first = read()
+        guard whilePending(first) else { return first }
+        let start = ProcessInfo.processInfo.systemUptime
+        var current: Value
+        repeat {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.03))
+            current = read()
+        } while whilePending(current) && ProcessInfo.processInfo.systemUptime - start < 3
+        print("\(name) \(first) -> \(current), elapsed \(ProcessInfo.processInfo.systemUptime - start)s")
+        return current
+    }
+
     /// 同一标识的已运行实例可能被直接激活，启动参数只有在新进程中才生效。
     @MainActor
     func makeIsolatedTodoApp(
@@ -83,9 +100,18 @@ extension XCUIApplication {
     /// XCUITest 可能在后台启动应用，进程已就绪却没有创建 SwiftUI 窗口。
     /// 对被测实例重发打开事件，保留启动参数，避免启动另一份同名应用。
     @MainActor
-    func todoMainWindow() -> XCUIElement {
-        for _ in 0..<2 {
-            if windows.firstMatch.waitForExistence(timeout: 3) { break }
+    func todoMainWindow(requiringRows: Bool = false) -> XCUIElement {
+        let main = windows.matching(NSPredicate(
+            format: "identifier == %@ OR title == %@", "mainWindow", "待办"
+        )).firstMatch
+        for attempt in 0...2 {
+            if main.waitForExistence(timeout: 2) {
+                if !requiringRows { return main }
+                let row = main.descendants(matching: .textView).matching(identifier: "todo-title").firstMatch
+                if row.waitForExistence(timeout: 2) { return main }
+                if main.exists { break }
+            }
+            guard attempt < 2 else { break }
             let running = NSRunningApplication.runningApplications(withBundleIdentifier: todoBundleID)
             guard running.count == 1, let url = running.first?.bundleURL,
                   launchArguments.contains("-UITestInMemoryStore"),
@@ -96,6 +122,6 @@ extension XCUIApplication {
             configuration.arguments = launchArguments
             NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, _ in }
         }
-        return windows["待办"].exists ? windows["待办"] : windows.firstMatch
+        return main
     }
 }

@@ -34,6 +34,7 @@ jobs:
         env:
           PR_COMMIT_RANGE: ${{ github.event_name == 'pull_request' && format('{0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha) || '' }}
         run: |
+          xcrun python3 scripts/benchmarks/ablation.py
           ./scripts/test.sh
           ./scripts/verify-test-results.sh build/UnitTests/DerivedData/Logs/Test/*.xcresult
 
@@ -46,6 +47,7 @@ jobs:
             -destination 'platform=macOS' \
             -derivedDataPath build/DerivedData \
             CODE_SIGNING_ALLOWED=NO
+          ./scripts/test-release-signature.sh "build/DerivedData/Build/Products/Release/$APP_NAME.app"
 
   desktop-ui:
     name: Desktop UI

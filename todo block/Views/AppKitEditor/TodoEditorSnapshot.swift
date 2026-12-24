@@ -5,6 +5,7 @@
 
 import Foundation
 import CoreGraphics
+import Observation
 
 struct TodoEditorSectionSnapshot: Equatable, Identifiable {
     let id: UUID
@@ -54,7 +55,13 @@ struct TodoEditorSectionSnapshot: Equatable, Identifiable {
         self.items = items
     }
 
-    init(section: DaySection, items: [TodoItem], selectionManager: SelectionManager) {
+    func selecting(_ selection: SelectionManager) -> Self {
+        var copy = self
+        for i in copy.items.indices { copy.items[i].select(selection) }
+        return copy
+    }
+
+    init(section: DaySection, items: [TodoItem], selectionManager: SelectionManager? = nil) {
         id = section.id
         title = section.title
         subtitle = section.date.formatted(.dateTime.year().month().day())
@@ -78,21 +85,30 @@ struct TodoEditorItemSnapshot: Equatable, Identifiable {
     let title: String
     let isCompleted: Bool
     let indentLevel: Int
-    let isSelected: Bool
-    let isFocused: Bool
-    let cursorPosition: Int
-    let textSelectionLength: Int
-    let focusesText: Bool
-    let preferredHorizontalOffset: CGFloat?
-    let verticalMoveDirection: VerticalMoveDirection?
+    private(set) var isSelected: Bool
+    private(set) var isFocused: Bool
+    private(set) var cursorPosition: Int
+    private(set) var textSelectionLength: Int
+    private(set) var focusesText: Bool
+    private(set) var preferredHorizontalOffset: CGFloat?
+    private(set) var verticalMoveDirection: VerticalMoveDirection?
 
-    init(item: TodoItem, selectionManager: SelectionManager) {
+    init(item: TodoItem, selectionManager: SelectionManager? = nil) {
         id = item.id
         title = item.title
         isCompleted = item.isCompleted
         indentLevel = item.indentLevel
-        isSelected = selectionManager.selectedItemIds.contains(item.id)
-        isFocused = selectionManager.focusedItemId == item.id
+        isSelected = false
+        isFocused = false
+        cursorPosition = 0
+        textSelectionLength = 0
+        focusesText = true
+        if let selectionManager { select(selectionManager) }
+    }
+
+    mutating func select(_ selectionManager: SelectionManager) {
+        isSelected = selectionManager.selectedItemIds.contains(id)
+        isFocused = selectionManager.focusedItemId == id
         cursorPosition = selectionManager.cursorPosition
         textSelectionLength = selectionManager.textSelectionLength
         focusesText = selectionManager.focusesText

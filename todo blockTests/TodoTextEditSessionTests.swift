@@ -22,6 +22,20 @@ final class TodoTextEditSessionTests: XCTestCase {
         ).editorEntry
     }
 
+    func testDetachedInputCannotWriteOrStartHistoryEvenWithMatchingIdentity() {
+        let current = makeFocusedItem(title: "a", cursor: 1)
+        for id in [current.id, UUID()] {
+            let detached = TodoItem(id: id, title: "a")
+            store.textEditSession.apply(event("a", "ab", 1, 2, .insertion), to: detached,
+                                        selectionManager: selectionManager, store: store)
+            XCTAssertEqual(detached.title, "a")
+            XCTAssertEqual(current.title, "a")
+            XCTAssertEqual(selectionManager.cursorPosition, 1)
+            XCTAssertFalse(store.textEditSession.hasPendingSegment)
+            XCTAssertFalse(store.canUndo)
+        }
+    }
+
     func testContinuousInsertionsSaveImmediatelyAndUndoAsOneStep() {
         let item = makeFocusedItem(title: "a", cursor: 1)
 

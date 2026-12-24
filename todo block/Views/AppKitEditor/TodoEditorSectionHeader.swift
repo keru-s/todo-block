@@ -8,6 +8,16 @@ final class TodoEditorSectionHeader: NSStackView {
     private let ring = TodoProgressRing()
     private let progress = NSTextField(labelWithString: "")
 
+    private struct Heading: Equatable {
+        let title, subtitle: String
+        let destination: TodoDropDestination
+        let date: Date?
+        let day: Date
+        let enabled: Bool
+        let total, completed: Int
+    }
+    private var displayed: Heading?
+
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         orientation = .horizontal
@@ -43,6 +53,15 @@ final class TodoEditorSectionHeader: NSStackView {
     }
 
     func apply(_ snapshot: TodoEditorSectionSnapshot, referenceDay: Date = .now) {
+        let total = snapshot.allItems.count
+        let completed = snapshot.allItems.count { $0.isCompleted }
+        let key = Heading(
+            title: snapshot.title, subtitle: snapshot.subtitle, destination: snapshot.destination,
+            date: snapshot.editableDate, day: referenceDay, enabled: titleButton.isEnabled,
+            total: total, completed: completed
+        )
+        guard displayed != key else { return }
+        displayed = key
         let titleSize: NSFont.TextStyle
         switch snapshot.destination {
         case .longTerm(let isUrgent):
@@ -67,8 +86,6 @@ final class TodoEditorSectionHeader: NSStackView {
         subtitle.stringValue = heading.detail
         subtitle.isHidden = heading.detail.isEmpty
 
-        let total = snapshot.allItems.count
-        let completed = snapshot.allItems.count { $0.isCompleted }
         progress.isHidden = total == 0
         ring.isHidden = total == 0
         progress.stringValue = "\(completed) / \(total)"

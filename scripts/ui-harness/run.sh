@@ -32,7 +32,7 @@ cp "$root/$project/project.pbxproj" "$stage/$project/"
 cp "$root/$project/$scheme/todo block.xcscheme" "$stage/$project/$scheme/"
 cp -R "$root/Config" "$stage/"
 cp -R "$root/todo block/"{Views,Models,Services,Assets.xcassets,AppIcon.icon} "$stage/todo block/"
-cp "$here/HarnessApp.swift" "$here/Samples.swift" "$stage/todo block/"
+cp "$here/HarnessApp.swift" "$here/Samples.swift" "$root/todo blockTests/ImportPreviewSample.swift" "$stage/todo block/"
 
 team="${TODO_DEV_TEAM:-4727XHULQX}"
 bundle_id="com.insight.todo-block.ui-harness"

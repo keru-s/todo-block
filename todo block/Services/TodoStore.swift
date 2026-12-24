@@ -234,9 +234,11 @@ final class TodoStore {
 
     @ObservationIgnored private var members: [TodoDropDestination: Set<UUID>] = [:]
     @ObservationIgnored private var indexCalendar = Calendar.current
+    @ObservationIgnored var pendingDeletionIDs: Set<UUID> = []
 
     func replaceItems(_ rows: [UUID: TodoItem]) {
         todoItemsCache = rows
+        pendingDeletionIDs = Set(modelContext?.deletedModelsArray.compactMap { ($0 as? TodoItem)?.id } ?? [])
         rebuildIndex()
     }
 
@@ -254,6 +256,7 @@ final class TodoStore {
     }
 
     func uncache(_ item: TodoItem) {
+        pendingDeletionIDs.insert(item.id)
         todoItemsCache.removeValue(forKey: item.id)
         removeFromIndex(item)
     }
@@ -283,20 +286,33 @@ final class TodoStore {
         TodoDropDestination(kind: item.containerKind, date: item.dayDate)
     }
 
-    func items(in destination: TodoDropDestination) -> [TodoItem] {
+    private func memberIDs(in destination: TodoDropDestination) -> Set<UUID> {
         _ = refreshTrigger
         if Calendar.current != indexCalendar { rebuildIndex() }
-        guard let ids = members[destination.normalized] else { return [] }
-        var rows: [(item: TodoItem, order: Double)] = []
+        return members[destination.normalized] ?? []
+    }
+
+    func hasItems(on date: Date) -> Bool {
+        memberIDs(in: .scheduled(date: date)).contains { id in
+            guard let row = todoItemsCache[id] else { return false }
+            return isValid(model: row)
+        }
+    }
+
+    func orderedRows(in destination: TodoDropDestination) -> [(id: UUID, item: TodoItem, order: Double)] {
+        let ids = memberIDs(in: destination)
+        var rows: [(id: UUID, item: TodoItem, order: Double)] = []
+        rows.reserveCapacity(ids.count)
         for id in ids {
             guard let item = todoItemsCache[id], isValid(model: item) else { continue }
-            rows.append((item, item.sortOrder))
+            rows.append((id, item, item.sortOrder))
         }
-        rows.sort { a, b in
-            if a.order == b.order { return a.item.id.uuidString < b.item.id.uuidString }
-            return a.order < b.order
-        }
-        return rows.map(\.item)
+        rows.sort { a, b in a.order == b.order ? a.id.uuidString < b.id.uuidString : a.order < b.order }
+        return rows
+    }
+
+    func items(in destination: TodoDropDestination) -> [TodoItem] {
+        orderedRows(in: destination).map(\.item)
     }
 
     /// 获取某月最新日期（仅 scheduled 容器）

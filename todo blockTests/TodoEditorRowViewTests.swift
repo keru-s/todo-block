@@ -335,6 +335,14 @@ final class TodoEditorRowViewTests: XCTestCase {
     }
 
     func testDragDistinguishesAnInvalidSlotFromLeavingTheEditorAndForwardsPointerDepth() throws {
+        for width: CGFloat in [340, 480, 720] {
+            for depth: CGFloat in [2, 3, 4, 5] {
+                try dragDistinguishesAnInvalidSlotFromLeavingTheEditorAndForwardsPointerDepth(width: width, depth: depth)
+            }
+        }
+    }
+
+    private func dragDistinguishesAnInvalidSlotFromLeavingTheEditorAndForwardsPointerDepth(width: CGFloat, depth: CGFloat) throws {
         let a = TodoItem(title: "A")
         let h = TodoItem(title: "H", isCompleted: true, indentLevel: 1)
         let b = TodoItem(title: "B")
@@ -357,7 +365,7 @@ final class TodoEditorRowViewTests: XCTestCase {
         let controller = TodoEditorViewController()
         controller.update(sections: [section], emptyTitle: "", editorEntry: entry)
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 480, height: 360), styleMask: [], backing: .buffered, defer: false
+            contentRect: NSRect(x: 0, y: 0, width: width, height: 360), styleMask: [], backing: .buffered, defer: false
         )
         window.contentView = controller.view
         controller.view.layoutSubtreeIfNeeded()
@@ -380,6 +388,7 @@ final class TodoEditorRowViewTests: XCTestCase {
         XCTAssertFalse(indicator.isHidden)
         handle.mouseUp(with: try mouseEvent(type: .leftMouseUp, location: outside))
         XCTAssertEqual(submissions.map(\.index), [0])
+        XCTAssertTrue(indicator.isHidden)
 
         // 经过组内明确拒绝的落点后，再离开编辑区不能重放旧位置。
         submissions.removeAll()
@@ -389,21 +398,31 @@ final class TodoEditorRowViewTests: XCTestCase {
         XCTAssertTrue(indicator.isHidden)
         handle.mouseUp(with: try mouseEvent(type: .leftMouseUp, location: outside))
         XCTAssertTrue(submissions.isEmpty)
+        XCTAssertTrue(indicator.isHidden)
 
         // A 后有一个隐藏子项。向右请求两级时，预览和提交都只缩进一级，不越过 H。
         submissions.removeAll()
-        let deep = NSPoint(x: first.minX + 21 + 2 * TodoDesignTokens.indentWidth, y: last.maxY - 4)
+        let deep = NSPoint(x: first.minX + 21 + depth * TodoDesignTokens.indentWidth, y: last.maxY - 4)
         handle.mouseDown(with: try mouseEvent(type: .leftMouseDown, location: grab))
         handle.mouseDragged(with: try mouseEvent(type: .leftMouseDragged, location: deep))
         XCTAssertFalse(indicator.isHidden)
         XCTAssertEqual(indicator.convert(indicator.bounds, to: nil).minX,
                        first.minX + 20 + TodoDesignTokens.indentWidth, accuracy: 1)
         handle.mouseUp(with: try mouseEvent(type: .leftMouseUp, location: deep))
+        XCTAssertTrue(indicator.isHidden)
         XCTAssertEqual(submissions.map(\.index), [2])
         XCTAssertEqual(submissions.first?.indentLevels, [1])
     }
 
     func testHiddenChildFeedbackOnlyOnReleaseWithoutMovingOrReplayingTheLastDrop() throws {
+        for width: CGFloat in [340, 480, 720] {
+            for depth: CGFloat in [2, 3, 4, 5] {
+                try hiddenChildFeedbackOnlyOnReleaseWithoutMovingOrReplayingTheLastDrop(width: width, depth: depth)
+            }
+        }
+    }
+
+    private func hiddenChildFeedbackOnlyOnReleaseWithoutMovingOrReplayingTheLastDrop(width: CGFloat, depth: CGFloat) throws {
         let items = [0, 1, 1, 0, 1, 2, 0].enumerated().map { index, level in
             TodoItem(title: "\(index)", isCompleted: index == 2, indentLevel: level)
         }
@@ -425,7 +444,7 @@ final class TodoEditorRowViewTests: XCTestCase {
         let controller = TodoEditorViewController()
         controller.update(sections: [section], emptyTitle: "", editorEntry: entry)
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 480, height: 460), styleMask: [], backing: .buffered, defer: false
+            contentRect: NSRect(x: 0, y: 0, width: width, height: 460), styleMask: [], backing: .buffered, defer: false
         )
         window.contentView = controller.view
         controller.view.layoutSubtreeIfNeeded()
@@ -436,8 +455,8 @@ final class TodoEditorRowViewTests: XCTestCase {
         let handle = try XCTUnwrap(firstSubview(of: TodoEditorDragHandleView.self, in: rows[4]))
         let grab = handle.convert(NSPoint(x: handle.bounds.midX, y: handle.bounds.midY), to: nil)
         let row = rows[2].convert(rows[2].bounds, to: nil)
-        let blocked = NSPoint(x: row.minX + 21 + 2 * TodoDesignTokens.indentWidth, y: row.maxY - 4)
-        let allowed = NSPoint(x: blocked.x - TodoDesignTokens.indentWidth, y: blocked.y)
+        let blocked = NSPoint(x: row.minX + 21 + depth * TodoDesignTokens.indentWidth, y: row.maxY - 4)
+        let allowed = NSPoint(x: row.minX + 21 + TodoDesignTokens.indentWidth, y: blocked.y)
 
         // 经过有效位置后，隐藏分支会挡住两组待办。拖出编辑区时不应重放或提示。
         handle.mouseDown(with: try mouseEvent(type: .leftMouseDown, location: grab))
@@ -1058,16 +1077,21 @@ final class TodoEditorRowViewTests: XCTestCase {
         contentView.layoutSubtreeIfNeeded()
 
         let textView = try XCTUnwrap(firstSubview(of: TodoEditorTextView.self, in: rowView))
-        window.makeFirstResponder(textView)
-
-        rowView.apply(snapshot: TodoEditorItemSnapshot(item: item, selectionManager: selectionManager))
-        // 等一拍，确认没有异步任务把焦点拉回文字框。
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
-
-        XCTAssertTrue(
-            window.firstResponder === rowView,
-            "多选状态下焦点行应持有行级焦点，实际 firstResponder=\(String(describing: window.firstResponder))"
-        )
+        let others = [otherItem.id, UUID(), UUID()]
+        for mask in 1..<8 {
+            let selected = Set(others.indices.filter { mask & (1 << $0) != 0 }.map { others[$0] })
+            for editing in [true, false] {
+                window.makeFirstResponder(editing ? textView : rowView)
+                selectionManager.configureSelection(selectedItemIds: [item.id], cursorPosition: mask, focusesText: true)
+                rowView.apply(snapshot: TodoEditorItemSnapshot(item: item, selectionManager: selectionManager))
+                // 单行可能已调度异步文字焦点，随后的多选必须使它失效。
+                selectionManager.configureSelection(selectedItemIds: selected.union([item.id]))
+                rowView.apply(snapshot: TodoEditorItemSnapshot(item: item, selectionManager: selectionManager))
+                XCTAssertTrue(window.firstResponder === rowView)
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+                XCTAssertTrue(window.firstResponder === rowView, "多选后旧的文字焦点请求不能生效")
+            }
+        }
     }
 
     func testShiftClickOnRowBlankKeepsRowAsFirstResponder() throws {
@@ -1354,6 +1378,158 @@ final class TodoEditorRowViewTests: XCTestCase {
             XCTAssertFalse(add.isEnabled)
         }
         XCTAssertEqual(additions, [.longTerm(isUrgent: true), .longTerm(isUrgent: false)])
+    }
+
+    func testSidebarDropOwnerSurvivesFrameChangesAndReplacement() throws {
+        let session = TodoEditorDragSession.shared
+        defer { session.end(); session.clearSidebarTargets() }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 360),
+                              styleMask: [], backing: .buffered, defer: true)
+        let content = try XCTUnwrap(window.contentView)
+        for destination: SidebarDestination in [.longTerm, .month(year: 2025, month: 12), .month(year: 2026, month: 1)] {
+            func attach(_ x: CGFloat) -> SidebarDropFrameView {
+                let target = SidebarDropFrameView(frame: .zero)
+                target.destination = destination
+                target.dragSession = session
+                target.updateFrame()
+                target.frame = NSRect(x: x, y: 40, width: 100, height: 40)
+                content.addSubview(target)
+                return target
+            }
+            let old = attach(10)
+            XCTAssertTrue(session.isSidebarTargetRegistered(destination))
+            let new = attach(170)
+            old.updateFrame()
+            old.removeFromSuperview()
+            XCTAssertTrue(session.isSidebarTargetRegistered(destination))
+            for offset: CGFloat in [0, 5, 20, 85] {
+                new.setFrameOrigin(NSPoint(x: 170 + offset, y: 40))
+                new.setFrameSize(NSSize(width: 100 + offset, height: 40))
+                let center = window.convertPoint(toScreen: new.convert(NSPoint(x: 50, y: 20), to: nil))
+                session.begin(itemId: UUID(), screenLocation: center)
+                XCTAssertEqual(session.hoveredSidebarDestination, destination)
+                session.update(screenLocation: NSPoint(x: center.x - 100, y: center.y))
+                XCTAssertNil(session.hoveredSidebarDestination)
+                session.end()
+            }
+            new.removeFromSuperview()
+            XCTAssertFalse(session.isSidebarTargetRegistered(destination))
+        }
+    }
+
+    func testDragHandleRendersIdleAfterEndCancellationOrWindowRemoval() throws {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100),
+                              styleMask: [], backing: .buffered, defer: true)
+        let content = try XCTUnwrap(window.contentView)
+        let handle = TodoEditorDragHandleView(frame: NSRect(x: 0, y: 0, width: 20, height: 30))
+        content.addSubview(handle)
+        func pixels() throws -> Data {
+            let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 20, pixelsHigh: 30,
+                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                bytesPerRow: 80, bitsPerPixel: 32))
+            let context = try XCTUnwrap(NSGraphicsContext(bitmapImageRep: bitmap))
+            NSGraphicsContext.saveGraphicsState()
+            defer { NSGraphicsContext.restoreGraphicsState() }
+            NSGraphicsContext.current = context
+            context.cgContext.clear(handle.bounds)
+            handle.draw(handle.bounds)
+            return Data(bytes: try XCTUnwrap(bitmap.bitmapData), count: 30 * 80)
+        }
+        let idle = try pixels()
+        let event = try mouseEvent(type: .leftMouseDragged, location: NSPoint(x: 4, y: 5))
+        for mode in 0..<3 {
+            for length in [1, 4, 10] {
+                handle.mouseDown(with: try mouseEvent(type: .leftMouseDown, location: .zero))
+                for _ in 0..<length { handle.mouseDragged(with: event) }
+                XCTAssertNotEqual(try pixels(), idle)
+                switch mode {
+                case 0: handle.mouseUp(with: try mouseEvent(type: .leftMouseUp, location: .zero))
+                case 1: handle.resetInteractionState()
+                default:
+                    handle.removeFromSuperview()
+                    content.addSubview(handle)
+                }
+                XCTAssertEqual(try pixels(), idle)
+            }
+        }
+    }
+
+    func testRepeatedEditingAndScrollingConvergeWithoutAnotherLayoutPass() throws {
+        let controller = TodoEditorViewController()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 260),
+                              styleMask: [.titled], backing: .buffered, defer: true)
+        window.contentViewController = controller
+        defer { window.contentViewController = nil }
+        let day = DaySection()
+        let rows = (0..<24).map { TodoItem(title: String($0), indentLevel: $0 % 4, dayDate: day.date) }
+        let entry = makeEntry()
+        for width: CGFloat in [340, 480, 720, 340] {
+            window.setContentSize(NSSize(width: width, height: 260))
+            for count in [1, 30, 60, 1] {
+                rows[0].title = String(repeating: "候选 🌊", count: count)
+                let snapshot = TodoEditorSectionSnapshot(section: day, items: rows)
+                controller.update(sections: [snapshot], emptyTitle: "", editorEntry: entry)
+                let scroll = try XCTUnwrap(firstSubview(of: NSScrollView.self, in: controller.view))
+                let document = try XCTUnwrap(scroll.documentView)
+                let text = try XCTUnwrap(firstSubview(of: TodoEditorTextView.self, in: document))
+                for offset: CGFloat in [0, 500, 30, 0] {
+                    scroll.contentView.scroll(to: NSPoint(x: 0, y: offset))
+                    controller.view.layoutSubtreeIfNeeded()
+                    let frames = [document.frame, text.frame]
+                    let constraints = allConstraintIdentities(in: document)
+                    controller.update(sections: [snapshot], emptyTitle: "", editorEntry: entry)
+                    controller.view.layoutSubtreeIfNeeded()
+                    XCTAssertEqual([document.frame, text.frame], frames)
+                    XCTAssertEqual(allConstraintIdentities(in: document), constraints)
+                    XCTAssertFalse(text.needsLayout)
+                    XCTAssertFalse(document.needsLayout)
+                }
+            }
+        }
+    }
+
+    func testStackPreservesIdentityAndWidthForEveryOrderedSubset() throws {
+        struct Key: Identifiable { let id = UUID() }
+        let keys = (0..<4).map { _ in Key() }
+        for start in [0, 1] {
+            let rows = EditorStack<NSView>()
+            let stack = rows.stack
+            stack.orientation = .vertical
+            stack.alignment = .leading
+            let header = NSView()
+            if start == 1 { stack.addArrangedSubview(header) }
+            func check(_ items: [Key]) throws {
+                let previous = rows.views
+                rows.update(items, start: start) { existing, _, _ in
+                    existing ?? NSView()
+                }
+                XCTAssertEqual(stack.arrangedSubviews.count, start + items.count)
+                if start == 1 { XCTAssertTrue(stack.arrangedSubviews.first === header) }
+                XCTAssertEqual(Set(rows.views.keys), Set(items.map(\.id)))
+                for (id, view) in previous {
+                    if let current = rows.views[id] { XCTAssertTrue(current === view) }
+                    else { XCTAssertNil(view.superview) }
+                }
+                for (i, item) in items.enumerated() {
+                    let view = try XCTUnwrap(rows.views[item.id])
+                    XCTAssertTrue(stack.arrangedSubviews[start + i] === view)
+                    let widths = stack.constraints.filter {
+                        $0.firstItem === view && $0.firstAttribute == .width && $0.secondItem === stack && $0.isActive
+                    }
+                    XCTAssertEqual(widths.count, 1)
+                }
+            }
+            func visit(_ prefix: [Key], _ remaining: [Key]) throws {
+                try check(prefix)
+                try check(prefix.reversed())
+                try check(prefix)
+                for next in remaining {
+                    try visit(prefix + [next], remaining.filter { $0.id != next.id })
+                }
+            }
+            try visit([], keys)
+            try check([])
+        }
     }
 
     func testRepeatedSnapshotsKeepRowsAndRefreshStylesForEveryUTF16Unit() throws {

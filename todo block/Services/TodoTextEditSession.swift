@@ -82,7 +82,6 @@ final class TodoTextEditSession {
         selectionManager: SelectionManager,
         store: TodoStore
     ) {
-        guard item.title == event.beforeText, event.beforeText != event.afterText else { return }
         let selectionBeforeEdit = selectionState(
             selectionManager: selectionManager,
             textSelection: event.beforeSelection
@@ -102,14 +101,8 @@ final class TodoTextEditSession {
                 && (continuesNamedInputSession || continuesOrdinaryInput)
         } ?? false
 
-        if continuesCurrentSegment == false {
-            flush(store: store)
-        }
-
-        item.title = event.afterText
-        item.updatedAt = .now
-        selectionManager.recordTextEdit(itemId: item.id, selection: event.afterSelection)
-        store.scheduleSave()
+        guard store.undoManager.applyTextEdit(event, to: item, selection: selectionManager,
+                                              startingSegment: !continuesCurrentSegment, store: store) else { return }
 
         if var segment = pending, continuesCurrentSegment {
             segment.after = segment.after.replacing(title: event.afterText)

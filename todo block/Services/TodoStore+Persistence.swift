@@ -83,6 +83,7 @@ extension TodoStore {
     }
 
     private func markSaveSucceeded() {
+        pendingDeletionIDs.removeAll()
         lastSaveError = nil
         saveStatus = .saved
     }

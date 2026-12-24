@@ -64,10 +64,7 @@ final class SelectionManager {
     private(set) var preferredHorizontalOffset: CGFloat?
     private(set) var verticalMoveDirection: VerticalMoveDirection?
 
-    /// 焦点是否为文字编辑焦点。条目级操作（如多选删除）的承接态置为
-    /// false：焦点行持有行级焦点、不进入文字编辑（见 CONTEXT.md
-    /// 「文字编辑状态」）。任何文字编辑意图（点击标题、键盘移动焦点、
-    /// 撤销恢复到文字状态）都会将其置回 true。
+    /// 行级焦点允许整条复制。文字焦点只处理标题中的选区。
     private(set) var focusesText: Bool = true
 
     init(historyContext: TodoSelectionHistoryContext = .ephemeral(UUID())) {
@@ -75,6 +72,7 @@ final class SelectionManager {
     }
 
     func activateHistoryContext() {
+        if Self.historyManagers[historyContext]?.value === self { return }
         Self.historyManagers = Self.historyManagers.filter { $0.value.value != nil }
         Self.historyManagers[historyContext] = WeakSelectionManager(self)
         if let deferredState = Self.deferredHistoryStates.removeValue(forKey: historyContext) {
@@ -141,6 +139,7 @@ final class SelectionManager {
     func handleSelect(
         item: TodoItem, extendingIn ids: [UUID]? = nil, cursorPosition: Int? = nil
     ) {
+        let id = item.id
         isDragSelecting = false
         dragAnchorId = nil
         preferredHorizontalOffset = nil
@@ -153,19 +152,20 @@ final class SelectionManager {
         }
 
         if let ids, let lastId = lastSelectedId,
-           let start = ids.firstIndex(of: lastId), let end = ids.firstIndex(of: item.id) {
+           let start = ids.firstIndex(of: lastId), let end = ids.firstIndex(of: id) {
             selectedItemIds.formUnion(ids[min(start, end)...max(start, end)])
         } else {
-            selectedItemIds = [item.id]
-            lastSelectedId = item.id
+            selectedItemIds = [id]
+            lastSelectedId = id
         }
 
         // 无论如何，焦点跟随点击
-        focusedItemId = item.id
+        focusedItemId = id
     }
 
     /// 长按开始：以当前 item 为锚点开始连续多选
     func beginDragSelection(item: TodoItem, cursorPosition: Int? = nil) {
+        let id = item.id
         if dragSelectionBefore == nil {
             dragSelectionBefore = TodoSelectionState(selectionManager: self)
         }
@@ -178,10 +178,10 @@ final class SelectionManager {
         }
 
         isDragSelecting = true
-        dragAnchorId = item.id
-        lastSelectedId = item.id
-        focusedItemId = item.id
-        selectedItemIds = [item.id]
+        dragAnchorId = id
+        lastSelectedId = id
+        focusedItemId = id
+        selectedItemIds = [id]
         textSelectionLength = 0
     }
 

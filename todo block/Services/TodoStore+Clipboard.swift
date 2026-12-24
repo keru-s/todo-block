@@ -23,10 +23,7 @@ extension TodoStore {
         scope: TodoClipboardScope,
         selection: TodoClipboardSelectionSnapshot
     ) -> String? {
-        let items = sortItemsForClipboard(
-            copyCandidates(scope: scope, selection: selection),
-            scope: scope
-        )
+        let items = copyCandidates(scope: scope, selection: selection)
         guard items.isEmpty == false else { return nil }
         return MarkdownTodoCodec.encode(items: items, normalizeBaseIndent: true)
     }
@@ -157,116 +154,31 @@ private extension TodoStore {
         scope: TodoClipboardScope,
         selection: TodoClipboardSelectionSnapshot
     ) -> ClipboardPasteTarget {
+        let candidates = copyCandidates(scope: scope, selection: selection)
+        let focused = selection.focusedItemId.flatMap { id in candidates.first { $0.id == id } }
+        if let anchor = focused ?? candidates.last {
+            return ClipboardPasteTarget(
+                dayDate: anchor.dayDate, containerKind: anchor.containerKind, afterItem: anchor,
+                baseIndentLevel: anchor.indentLevel, insertAtBeginning: false
+            )
+        }
         switch scope {
         case .scheduledMonth(let year, let month):
-            let candidates = sortItemsForClipboard(
-                copyCandidates(scope: scope, selection: selection),
-                scope: scope
-            )
-            if let focusedItemId = selection.focusedItemId,
-                let focusedItem = candidates.first(where: { $0.id == focusedItemId })
-            {
-                return ClipboardPasteTarget(
-                    dayDate: focusedItem.dayDate,
-                    containerKind: .scheduled,
-                    afterItem: focusedItem,
-                    baseIndentLevel: focusedItem.indentLevel,
-                    insertAtBeginning: false
-                )
-            }
-            if let lastSelectedItem = candidates.last {
-                return ClipboardPasteTarget(
-                    dayDate: lastSelectedItem.dayDate,
-                    containerKind: .scheduled,
-                    afterItem: lastSelectedItem,
-                    baseIndentLevel: lastSelectedItem.indentLevel,
-                    insertAtBeginning: false
-                )
-            }
-            if let latestSection = sections(year: year, month: month).first {
-                return ClipboardPasteTarget(
-                    dayDate: latestSection.date,
-                    containerKind: .scheduled,
-                    afterItem: nil,
-                    baseIndentLevel: 0,
-                    insertAtBeginning: true
-                )
-            }
-
-            let fallbackDate = fallbackDateForEmptyMonth(year: year, month: month)
+            let date = sections(year: year, month: month).first?.date
+                ?? fallbackDateForEmptyMonth(year: year, month: month)
             return ClipboardPasteTarget(
-                dayDate: fallbackDate,
-                containerKind: .scheduled,
-                afterItem: nil,
-                baseIndentLevel: 0,
+                dayDate: date, containerKind: .scheduled, afterItem: nil, baseIndentLevel: 0,
                 insertAtBeginning: true
             )
-
         case .longTerm:
-            let candidates = sortItemsForClipboard(
-                copyCandidates(scope: scope, selection: selection),
-                scope: scope
-            )
-            if let focusedItemId = selection.focusedItemId,
-                let focusedItem = candidates.first(where: { $0.id == focusedItemId })
-            {
-                return ClipboardPasteTarget(
-                    dayDate: focusedItem.dayDate,
-                    containerKind: focusedItem.containerKind,
-                    afterItem: focusedItem,
-                    baseIndentLevel: focusedItem.indentLevel,
-                    insertAtBeginning: false
-                )
-            }
-            if let lastSelectedItem = candidates.last {
-                return ClipboardPasteTarget(
-                    dayDate: lastSelectedItem.dayDate,
-                    containerKind: lastSelectedItem.containerKind,
-                    afterItem: lastSelectedItem,
-                    baseIndentLevel: lastSelectedItem.indentLevel,
-                    insertAtBeginning: false
-                )
-            }
-            let fallbackItems = longTermItems(isUrgent: false)
             return ClipboardPasteTarget(
-                dayDate: Date(),
-                containerKind: .longTermImportant,
-                afterItem: fallbackItems.last,
-                baseIndentLevel: 0,
-                insertAtBeginning: false
+                dayDate: Date(), containerKind: .longTermImportant, afterItem: longTermItems(isUrgent: false).last,
+                baseIndentLevel: 0, insertAtBeginning: false
             )
-
         case .day(let date):
-            let candidates = sortItemsForClipboard(
-                copyCandidates(scope: scope, selection: selection),
-                scope: scope
-            )
-            if let focusedItemId = selection.focusedItemId,
-                let focusedItem = candidates.first(where: { $0.id == focusedItemId })
-            {
-                return ClipboardPasteTarget(
-                    dayDate: focusedItem.dayDate,
-                    containerKind: .scheduled,
-                    afterItem: focusedItem,
-                    baseIndentLevel: focusedItem.indentLevel,
-                    insertAtBeginning: false
-                )
-            }
-            if let lastSelectedItem = candidates.last {
-                return ClipboardPasteTarget(
-                    dayDate: lastSelectedItem.dayDate,
-                    containerKind: .scheduled,
-                    afterItem: lastSelectedItem,
-                    baseIndentLevel: lastSelectedItem.indentLevel,
-                    insertAtBeginning: false
-                )
-            }
             return ClipboardPasteTarget(
-                dayDate: date,
-                containerKind: .scheduled,
-                afterItem: items(for: date).last,
-                baseIndentLevel: 0,
-                insertAtBeginning: false
+                dayDate: date, containerKind: .scheduled, afterItem: items(for: date).last,
+                baseIndentLevel: 0, insertAtBeginning: false
             )
         }
     }
@@ -277,13 +189,9 @@ private extension TodoStore {
         case .scheduledMonth(let year, let month):
             let sectionDates = sections(year: year, month: month)
                 .map { calendar.startOfDay(for: $0.date) }
-            let uniqueDates = Set(sectionDates)
+            var uniqueDates = Set(sectionDates)
             if uniqueDates.isEmpty, let latestDate = latestScheduledDate(year: year, month: month) {
-                return items(for: latestDate).filter {
-                    calendar.component(.year, from: $0.dayDate) == year
-                        && calendar.component(.month, from: $0.dayDate) == month
-                        && $0.containerKind == .scheduled
-                }
+                uniqueDates.insert(latestDate)
             }
             return uniqueDates
                 .flatMap { items(for: $0) }

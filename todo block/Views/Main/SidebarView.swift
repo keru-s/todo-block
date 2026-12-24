@@ -339,8 +339,8 @@ final class SidebarDropFrameView: NSView {
             unregisterCurrentTarget()
         }
 
-        // AppKit 的 visibleRect 可能延伸到整块滚动区域。每个月只接受自身可见的部分。
-        let target = destination == .longTerm ? visibleRect : bounds.intersection(visibleRect)
+        // AppKit 的 visibleRect 可能延伸到整块滚动区域。落点只接受所在行实际可见的部分。
+        let target = bounds.intersection(visibleRect)
         let frameInWindow = target.isEmpty ? .zero : convert(target, to: nil)
         if let owner = Self.owners[destination], owner != ObjectIdentifier(self),
            registeredDestination == destination || frameInWindow.isEmpty {

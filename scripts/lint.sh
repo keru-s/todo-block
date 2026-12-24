@@ -12,9 +12,14 @@ plutil -convert xml1 -o - "$project" | xmllint --xpath '
   count(//dict[key[.="SWIFT_DEFAULT_ACTOR_ISOLATION"]/following-sibling::*[1]="MainActor"
     and key[.="SWIFT_VERSION"]/following-sibling::*[1]="6.0"
     and key[.="PRODUCT_BUNDLE_IDENTIFIER"]/following-sibling::*[1]="com.insight.to-do-block"]) >= 2
+  and count(//key[.="MACOSX_DEPLOYMENT_TARGET"]) >= 2
+  and not(//key[.="MACOSX_DEPLOYMENT_TARGET"]/following-sibling::*[1][.!="15.7"])
+  and not(//dict[key[.="isa"]/following-sibling::*[1]="PBXFileReference"
+    and key[.="path"]/following-sibling::*[1][contains(., ".framework") or contains(., ".xcframework")]
+    and not(key[.="sourceTree"]/following-sibling::*[1]="SDKROOT")])
   and not(//string[.="XCRemoteSwiftPackageReference" or .="XCLocalSwiftPackageReference"])
 ' - | grep -qx true || {
-    echo '检查应用的 Debug 和 Release 编译设置或新增的 Swift 包依赖。' >&2
+    echo '检查应用的 Debug 和 Release 编译设置、部署目标或外部依赖。' >&2
     exit 1
 }
 

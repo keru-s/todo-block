@@ -41,18 +41,9 @@ struct TodoListView: View {
         )
     }
 
-    private var daySections: [DaySection] {
-        store.sections(year: year, month: month)
-    }
-
+    @State private var projection = TodoEditorProjection()
     private var appKitEditorSections: [TodoEditorSectionSnapshot] {
-        daySections.map { section in
-            TodoEditorSectionSnapshot(
-                section: section,
-                items: store.items(for: section.date),
-                selectionManager: selectionManager
-            )
-        }
+        projection.sections(clipboardScope, selection: selectionManager)
     }
 
     private var clipboardScope: TodoClipboardScope {

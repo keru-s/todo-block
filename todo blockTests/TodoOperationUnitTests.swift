@@ -20,6 +20,41 @@ final class TodoOperationUnitTests: XCTestCase {
         TodoStore.shared.initialize(with: container.mainContext)
     }
 
+    func testOperationsCannotWriteTwoSectionsForOneCivilDay() throws {
+        let calendar = Calendar.current
+        for offset in 0..<7 {
+            let date = try XCTUnwrap(calendar.date(byAdding: .day, value: offset, to: fixedDate(day: 1)))
+            let start = calendar.startOfDay(for: date)
+            let end = try XCTUnwrap(calendar.date(byAdding: .day, value: 1, to: start))
+            let a = TodoDaySectionSnapshot(DaySection(date: start))
+            let item = TodoItemSnapshot(from: TodoItem(dayDate: start))
+            for time in [start, start.addingTimeInterval(1), end.addingTimeInterval(-1), end] {
+                let b = TodoDaySectionSnapshot(DaySection(date: time))
+                let unit = TodoOperationUnit(actionName: "日期", itemTransitions: [.init(before: nil, after: item)],
+                    daySectionTransitions: [.init(date: start, before: nil, after: a), .init(date: time, before: nil, after: b)])
+                XCTAssertEqual(unit.isValid, time == end)
+            }
+        }
+    }
+
+    func testTransitionIdentityAndUniquenessForAllEndpointPairs() {
+        let rows = [TodoItemSnapshot(from: TodoItem()), TodoItemSnapshot(from: TodoItem())]
+        let endpoints: [TodoItemSnapshot?] = [nil] + rows
+        for from in endpoints {
+            for to in endpoints {
+                let transition = TodoItemTransition(before: from, after: to)
+                let valid = Set([from?.id, to?.id].compactMap { $0 }).count == 1
+                XCTAssertEqual(transition.isValid, valid)
+                guard transition.changesUserState else { continue }
+                for row in rows {
+                    let other = TodoItemTransition(before: row, after: nil)
+                    let unit = TodoOperationUnit(actionName: "身份", itemTransitions: [transition, other])
+                    XCTAssertEqual(unit.isValid, valid && transition.itemId != row.id)
+                }
+            }
+        }
+    }
+
     func testOperationUnitAppliesAllStateAndSelectionThenReversesExactly() {
         let date = fixedDate(day: 1)
         let selectionManager = SelectionManager()

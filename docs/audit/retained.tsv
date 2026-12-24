@@ -1,0 +1,10 @@
+文件	字节	用途
+AGENTS.md	88	人工数据安全边界，三组共用
+README.en.md	8465	用户手册
+README.md	7754	用户手册
+docs/audit/README.md	8281	审计记录
+docs/audit/completion.md	6264	审计记录
+docs/audit/engineering.md	16086	审计记录
+docs/audit/protocol-completion.md	2779	实验预案
+docs/audit/protocol.md	3259	实验预案
+docs/audit/testing.md	5300	审计记录

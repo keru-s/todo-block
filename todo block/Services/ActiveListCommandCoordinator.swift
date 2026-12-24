@@ -68,13 +68,12 @@ final class ActiveListCommandCoordinator {
 
     @discardableResult
     func claim(_ registration: TodoListCommandRegistration) -> Bool {
-        removeExpiredRegistrations()
         if let activeTemporaryClaim,
            activeTemporaryClaim.temporaryRegistrationId != registration.id {
             return false
         }
         guard let module = registrations[registration.id]?.value else { return false }
-        currentRegistrationId = registration.id
+        if currentRegistrationId != registration.id { currentRegistrationId = registration.id }
         module.activateHistoryContext()
         return true
     }

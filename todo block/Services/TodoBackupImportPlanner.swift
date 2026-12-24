@@ -231,119 +231,48 @@ enum TodoBackupImportPlanner {
             && lhs.updatedAt == rhs.updatedAt
     }
 
-    private static func itemDifferences(
-        local: TodoBackupItem,
-        imported: TodoBackupItem
-    ) -> [TodoBackupFieldDifference] {
-        var result: [TodoBackupFieldDifference] = []
-
-        appendDifference(
-            to: &result,
-            fieldName: "标题",
-            local: local.title,
-            imported: imported.title
-        )
-        appendDifference(
-            to: &result,
-            fieldName: "完成状态",
-            local: local.isCompleted ? "已完成" : "未完成",
-            imported: imported.isCompleted ? "已完成" : "未完成"
-        )
-        appendDifference(
-            to: &result,
-            fieldName: "层级",
-            local: local.indentLevel.formatted(),
-            imported: imported.indentLevel.formatted()
-        )
-        appendDifference(
-            to: &result,
-            fieldName: "顺序",
-            local: displaySortOrder(local.sortOrder),
-            imported: displaySortOrder(imported.sortOrder)
-        )
-        appendDifference(
-            to: &result,
-            fieldName: "容器",
-            local: local.containerKind.rawValue,
-            imported: imported.containerKind.rawValue
-        )
-        appendDifference(
-            to: &result,
-            fieldName: "所属日期",
-            local: local.dayDate.canonicalString,
-            imported: imported.dayDate.canonicalString
-        )
-        appendDifference(
-            to: &result,
-            fieldName: "创建时间",
-            local: local.createdAt.formatted(.iso8601),
-            imported: imported.createdAt.formatted(.iso8601)
-        )
-        appendDifference(
-            to: &result,
-            fieldName: "更新时间",
-            local: local.updatedAt.formatted(.iso8601),
-            imported: imported.updatedAt.formatted(.iso8601)
-        )
-
-        return result
+    private static func difference<T: Equatable>(
+        _ name: String, _ old: T, _ new: T, display: (T) -> String
+    ) -> TodoBackupFieldDifference? {
+        guard old != new else { return nil }
+        return TodoBackupFieldDifference(fieldName: name, localValue: display(old), importedValue: display(new))
     }
 
-    private static func appendDifference(
-        to result: inout [TodoBackupFieldDifference],
-        fieldName: String,
-        local: String,
-        imported: String
-    ) {
-        guard local != imported else { return }
-        result.append(
-            TodoBackupFieldDifference(
-                fieldName: fieldName,
-                localValue: local,
-                importedValue: imported
-            )
-        )
+    private static func timestamp(_ name: String, _ old: Date, _ new: Date) -> TodoBackupFieldDifference? {
+        guard old != new else { return nil }
+        let sameSecond = old.formatted(.iso8601) == new.formatted(.iso8601)
+        return difference(name, old, new) { date in
+            guard sameSecond else { return date.formatted(.iso8601) }
+            let seconds = date.timeIntervalSinceReferenceDate
+            let whole = Date(timeIntervalSinceReferenceDate: seconds.rounded(.down))
+            let millis = (seconds - seconds.rounded(.down)) * 1000
+            return "\(whole.formatted(date: .numeric, time: .standard)) + \(millis.formatted(.number.precision(.fractionLength(0...6)))) 毫秒"
+        }
+    }
+
+    private static func itemDifferences(
+        local: TodoBackupItem, imported: TodoBackupItem
+    ) -> [TodoBackupFieldDifference] {
+        [
+            difference("标题", local.title, imported.title) { $0 },
+            difference("完成状态", local.isCompleted, imported.isCompleted) { $0 ? "已完成" : "未完成" },
+            difference("层级", local.indentLevel, imported.indentLevel) { $0.formatted() },
+            difference("顺序", local.sortOrder, imported.sortOrder) { String($0) },
+            difference("容器", local.containerKind, imported.containerKind) { $0.rawValue },
+            difference("所属日期", local.dayDate, imported.dayDate) { $0.canonicalString },
+            timestamp("创建时间", local.createdAt, imported.createdAt),
+            timestamp("更新时间", local.updatedAt, imported.updatedAt)
+        ].compactMap { $0 }
     }
 
     private static func daySectionDifferences(
-        local: TodoBackupDaySection,
-        imported: TodoBackupDaySection
+        local: TodoBackupDaySection, imported: TodoBackupDaySection
     ) -> [TodoBackupFieldDifference] {
-        var result: [TodoBackupFieldDifference] = []
-
-        appendDifference(
-            to: &result,
-            fieldName: "标题",
-            local: local.title,
-            imported: imported.title
-        )
-        appendDifference(
-            to: &result,
-            fieldName: "顺序",
-            local: displaySortOrder(local.sortOrder),
-            imported: displaySortOrder(imported.sortOrder)
-        )
-        appendDifference(
-            to: &result,
-            fieldName: "创建时间",
-            local: local.createdAt.formatted(.iso8601),
-            imported: imported.createdAt.formatted(.iso8601)
-        )
-        appendDifference(
-            to: &result,
-            fieldName: "更新时间",
-            local: local.updatedAt.formatted(.iso8601),
-            imported: imported.updatedAt.formatted(.iso8601)
-        )
-
-        return result
-    }
-
-    private static func displaySortOrder(_ value: Double) -> String {
-        value.formatted(
-            .number
-                .grouping(.never)
-                .precision(.fractionLength(0 ... 6))
-        )
+        [
+            difference("标题", local.title, imported.title) { $0 },
+            difference("顺序", local.sortOrder, imported.sortOrder) { String($0) },
+            timestamp("创建时间", local.createdAt, imported.createdAt),
+            timestamp("更新时间", local.updatedAt, imported.updatedAt)
+        ].compactMap { $0 }
     }
 }

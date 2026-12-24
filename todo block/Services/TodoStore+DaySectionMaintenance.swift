@@ -61,7 +61,7 @@ extension TodoStore {
     func daySection(on date: Date) -> DaySection? {
         let calendar = Calendar.current
         if let id = lastSectionID, let section = daySectionsCache[id], isValid(model: section),
-           calendar.isDate(section.date, inSameDayAs: date) { return section }
+           section.date == date || calendar.isDate(section.date, inSameDayAs: date) { return section }
         let section = daySectionsCache.values.first {
             isValid(model: $0) && calendar.isDate($0.date, inSameDayAs: date)
         }
@@ -71,7 +71,7 @@ extension TodoStore {
 
     func canChangeSectionDate(from sourceDate: Date, to targetDate: Date) -> Bool {
         let calendar = Calendar.current
-        return calendar.isDate(sourceDate, inSameDayAs: targetDate) || items(for: targetDate).isEmpty
+        return calendar.isDate(sourceDate, inSameDayAs: targetDate) || !hasItems(on: targetDate)
     }
 
     @discardableResult
@@ -149,13 +149,8 @@ extension TodoStore {
     /// 用于"调用方自己稍后会统一 bump+save"的内部写路径。
     @discardableResult
     func ensureSectionMaterialized(for date: Date) -> (section: DaySection, didCreate: Bool) {
-        let targetDate = Calendar.current.startOfDay(for: date)
-
-        if let existing = daySection(on: targetDate) {
-            return (existing, false)
-        }
-
-        let newSection = DaySection(date: targetDate, sortOrder: Double(Date().timeIntervalSince1970))
+        if let existing = daySection(on: date) { return (existing, false) }
+        let newSection = DaySection(date: date, sortOrder: Double(Date().timeIntervalSince1970))
         daySectionsCache[newSection.id] = newSection
         modelContext?.insert(newSection)
         return (newSection, true)
@@ -167,7 +162,7 @@ extension TodoStore {
         let targetDate = Calendar.current.startOfDay(for: scheduledDate)
         guard let section = daySection(on: targetDate) else { return }
 
-        guard items(for: targetDate).isEmpty else { return }
+        guard !hasItems(on: targetDate) else { return }
 
         daySectionsCache.removeValue(forKey: section.id)
         modelContext?.delete(section)

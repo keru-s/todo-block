@@ -42,19 +42,13 @@ struct TodoItemTransition {
     let before: TodoItemSnapshot?
     let after: TodoItemSnapshot?
 
-    init(before: TodoItemSnapshot?, after: TodoItemSnapshot?) {
-        self.before = before
-        self.after = after
-    }
-
     var itemId: UUID? {
         before?.id ?? after?.id
     }
 
     var isValid: Bool {
-        guard let itemId else { return false }
-        return before.map { $0.id == itemId } ?? true
-            && after.map { $0.id == itemId } ?? true
+        if let before, let after { return before.id == after.id }
+        return itemId != nil
     }
 
     var changesUserState: Bool {
@@ -69,12 +63,7 @@ struct TodoItemTransition {
     }
 
     func snapshot(for target: TodoOperationValueTarget) -> TodoItemSnapshot? {
-        switch target {
-        case .before:
-            before
-        case .after:
-            after
-        }
+        target == .before ? before : after
     }
 }
 
@@ -108,12 +97,7 @@ struct TodoSelectionTransition {
     }
 
     func state(for target: TodoOperationValueTarget) -> TodoSelectionState {
-        switch target {
-        case .before:
-            before
-        case .after:
-            after
-        }
+        target == .before ? before : after
     }
 
     func apply(for target: TodoOperationValueTarget) {
@@ -149,7 +133,7 @@ struct TodoOperationUnit {
 
     var isValid: Bool {
         let ids = itemTransitions.compactMap(\.itemId)
-        let dates = daySectionTransitions.map(\.date)
+        let dates = daySectionTransitions.map { Calendar.current.startOfDay(for: $0.date) }
         return itemTransitions.allSatisfy(\.isValid) && Set(ids).count == ids.count
             && Set(dates).count == dates.count
             && daySectionTransitions.allSatisfy(\.isValid)
@@ -298,21 +282,35 @@ final class TodoUndoManager {
         guard unit.isEmpty == false, unit.isValid else { return false }
         guard canApply(unit, target: .after, store: store) else { return false }
         let affectedDates = unit.daySectionTransitions.isEmpty ? changedScheduledDates(in: unit) : []
-        let previousSections = affectedDates.compactMap { date in
-            store.daySection(on: date).map { (date, TodoDaySectionSnapshot($0)) }
+        let previous = affectedDates.compactMap { date -> (Date, TodoDaySectionSnapshot?, Bool)? in
+            let empty = !store.hasItems(on: date)
+            // 仅向非空分组添加时，分组不能消失，补建的旧分组也不应随新行撤销。
+            if !empty && unit.itemTransitions.allSatisfy({ $0.before == nil }) { return nil }
+            return (date, store.daySection(on: date).map(TodoDaySectionSnapshot.init), empty)
         }
-        let emptyDates = Set(affectedDates.filter { store.items(for: $0).isEmpty })
         guard apply(unit, target: .after, store: store) else { return false }
-        let previousByDate = Dictionary(uniqueKeysWithValues: previousSections)
-        let sectionChanges = affectedDates.compactMap { date -> TodoDaySectionTransition? in
-            let before = previousByDate[date]
+        let sectionChanges = previous.compactMap { date, before, wasEmpty -> TodoDaySectionTransition? in
             let after = store.daySection(on: date).map(TodoDaySectionSnapshot.init)
             // 旧库可能先有待办、后补分组。撤销插入时仍需保留其他待办的分组。
-            guard (emptyDates.contains(date) && after != nil) || (before != nil && after == nil)
+            guard (wasEmpty && after != nil) || (before != nil && after == nil)
             else { return nil }
             return TodoDaySectionTransition(date: date, before: before, after: after)
         }
         appendNewHistory(sectionChanges.isEmpty ? unit : unit.recordingDaySections(sectionChanges))
+        store.scheduleSave()
+        return true
+    }
+
+    func applyTextEdit(
+        _ event: TodoTextEditEvent, to item: TodoItem, selection: SelectionManager,
+        startingSegment: Bool, store: TodoStore
+    ) -> Bool {
+        guard store.todoItemsCache[item.id] === item,
+              item.title == event.beforeText, event.beforeText != event.afterText else { return false }
+        if startingSegment { store.flushPendingTextEdit() }
+        item.title = event.afterText
+        item.updatedAt = .now
+        selection.recordTextEdit(itemId: item.id, selection: event.afterSelection)
         store.scheduleSave()
         return true
     }
@@ -392,6 +390,8 @@ final class TodoUndoManager {
         }
         var dates = Set<Date>()
         for transition in unit.itemTransitions {
+            if let a = transition.before, let b = transition.after,
+               a.dayDate == b.dayDate, a.containerKindRaw == b.containerKindRaw { continue }
             let before = scheduledDate(transition.before)
             let after = scheduledDate(transition.after)
             guard before != after else { continue }
@@ -436,28 +436,25 @@ final class TodoUndoManager {
         store: TodoStore
     ) -> Bool {
         let sourceTarget: TodoOperationValueTarget = target == .before ? .after : .before
-        let createSnapshots = unit.itemTransitions.compactMap { transition -> TodoItemSnapshot? in
-            guard transition.snapshot(for: sourceTarget) == nil else { return nil }
-            return transition.snapshot(for: target)
-        }
-        let updateSnapshots = unit.itemTransitions.compactMap { transition -> TodoItemSnapshot? in
-            guard transition.snapshot(for: sourceTarget) != nil else { return nil }
-            return transition.snapshot(for: target)
-        }
-        let deleteIds = unit.itemTransitions.compactMap { transition -> UUID? in
-            guard transition.snapshot(for: sourceTarget) != nil,
-                  transition.snapshot(for: target) == nil
-            else { return nil }
-            return transition.itemId
+        var createSnapshots: [TodoItemSnapshot] = []
+        var updateSnapshots: [TodoItemSnapshot] = []
+        var deleted: [TodoItem] = []
+        for change in unit.itemTransitions {
+            switch (change.snapshot(for: sourceTarget), change.snapshot(for: target)) {
+            case (nil, let after?): createSnapshots.append(after)
+            case (_?, let after?): updateSnapshots.append(after)
+            case (let before?, nil):
+                guard let item = store.todoItemsCache[before.id] else { return false }
+                deleted.append(item)
+            case (nil, nil): return false
+            }
         }
 
         // `canApply` 已完整验证全部前态；以下三个存储调用在此前提下不会留下半个操作。
         guard store.restoreItems(from: createSnapshots) else { return false }
         guard store.applyExistingItemSnapshots(
-            updateSnapshots, explicitlyManagedDates: Set(unit.daySectionTransitions.map(\.date))
+            updateSnapshots, explicitlyManagedDates: Set(unit.daySectionTransitions.map { Calendar.current.startOfDay(for: $0.date) })
         ) else { return false }
-        let deleted = deleteIds.compactMap { store.todoItemsCache[$0] }
-        guard deleted.count == deleteIds.count else { return false }
         store.deleteItemsForOperationApplication(deleted)
         store.applyDaySectionTransitions(unit.daySectionTransitions, target: target)
         store.refreshTrigger += 1

@@ -6,6 +6,7 @@ from pathlib import Path
 
 ACTIONS = ("click", "dragStart", "shift", "enter", "toggle")
 EXPECTED = {(n, action) for n in (100, 1000, 10000) for action in ACTIONS}
+EXPECTED.update((n, action) for n in (20, 100) for action in ("renderClick", "renderToggle", "windowClick", "windowToggle", "monthClick", "monthToggle"))
 
 
 def load(path):

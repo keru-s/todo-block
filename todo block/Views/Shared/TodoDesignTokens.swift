@@ -36,14 +36,19 @@ enum TodoDesignTokens {
         let day = color(light)
         let night = color(dark)
         return NSColor(name: nil) { appearance in
-            switch appearance.bestMatch(from: [
+            let name = appearance.bestMatch(from: [
                 .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua, .aqua, .darkAqua
-            ]) {
-            case .accessibilityHighContrastAqua: contrast ?? day
-            case .accessibilityHighContrastDarkAqua: contrast ?? night
-            case .darkAqua: night
-            default: day
-            }
+            ])
+            return resolve(name, day: day, night: night, contrast: contrast)
+        }
+    }
+
+    static func resolve(_ name: NSAppearance.Name?, day: NSColor, night: NSColor, contrast: NSColor?) -> NSColor {
+        switch name {
+        case .accessibilityHighContrastAqua: contrast ?? day
+        case .accessibilityHighContrastDarkAqua: contrast ?? night
+        case .darkAqua: night
+        default: day
         }
     }
 }

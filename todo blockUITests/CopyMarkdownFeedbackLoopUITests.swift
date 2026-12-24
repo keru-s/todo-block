@@ -38,7 +38,16 @@ final class CopyMarkdownFeedbackLoopUITests: XCTestCase {
         let third = titles.element(boundBy: 2)
 
         first.click()
-        shiftClick(third)
+        let states: [CGEventSourceStateID] = [.hidSystemState, .combinedSessionState]
+        func shifted() -> [Bool] { states.map { CGEventSource.flagsState($0).contains(.maskShift) } }
+        let before = shifted()
+        let window = app.todoMainWindow()
+        let frame = third.frame
+        let offset = CGVector(dx: frame.midX - window.frame.minX, dy: frame.midY - window.frame.minY)
+        let target = window.coordinate(withNormalizedOffset: .zero).withOffset(offset)
+        XCUIElement.perform(withKeyModifiers: .shift) { target.click() }
+        let after = waitForDesktopState("Shift state", whilePending: { $0 != before }, read: shifted)
+        guard after == before else { return XCTFail("Shift 状态未恢复 \(before) → \(after)") }
 
         XCTAssertTrue(
             selectionCountBadge("已选 3 项").waitForExistence(timeout: 3),
@@ -54,6 +63,8 @@ final class CopyMarkdownFeedbackLoopUITests: XCTestCase {
             scenario: "Shift 点击多选",
             copyMenuItemState: menuState
         )
+        first.click()
+        XCTAssertTrue(selectionCountBadge("已选 3 项").waitForNonExistence(timeout: 3))
     }
 
     // MARK: - 场景 2：从标题文字起手拖选（路径 A）→ Cmd+C
@@ -167,40 +178,6 @@ final class CopyMarkdownFeedbackLoopUITests: XCTestCase {
     }
 
     // MARK: - 底层交互
-
-    /// XCUITest 没有 modifier+click API，用 CGEvent 合成 Shift+点击。
-    /// 注意：要先把鼠标 move 到目标位置再按下，否则 AppKit 可能用旧光标位置做 hit-test。
-    private func shiftClick(_ element: XCUIElement) {
-        let frame = element.frame
-        let point = CGPoint(x: frame.midX, y: frame.midY)
-        let source = CGEventSource(stateID: .hidSystemState)
-        let move = CGEvent(
-            mouseEventSource: source,
-            mouseType: .mouseMoved,
-            mouseCursorPosition: point,
-            mouseButton: .left
-        )
-        let mouseDown = CGEvent(
-            mouseEventSource: source,
-            mouseType: .leftMouseDown,
-            mouseCursorPosition: point,
-            mouseButton: .left
-        )
-        let mouseUp = CGEvent(
-            mouseEventSource: source,
-            mouseType: .leftMouseUp,
-            mouseCursorPosition: point,
-            mouseButton: .left
-        )
-        move?.post(tap: .cghidEventTap)
-        usleep(100_000)
-        mouseDown?.flags = .maskShift
-        mouseUp?.flags = .maskShift
-        mouseDown?.post(tap: .cghidEventTap)
-        usleep(60_000)
-        mouseUp?.post(tap: .cghidEventTap)
-        usleep(200_000)
-    }
 
     private func waitForPasteboardString(timeout: TimeInterval) -> String? {
         let deadline = Date().addingTimeInterval(timeout)

@@ -1,4 +1,5 @@
 import AppKit
+import Observation
 import SwiftData
 import XCTest
 @testable import todo_block
@@ -19,12 +20,126 @@ final class TodoListPresentationTests: XCTestCase {
         }
     }
 
+    func testProjectionTracksSelectionModelEditsHistoryAndScopeChanges() throws {
+        let container = try TestStore.memory()
+        let store = TodoStore.shared
+        defer { store.reset() }
+        store.initialize(with: container.mainContext)
+        let day = Calendar.current.startOfDay(for: Date(timeIntervalSince1970: 1_780_000_000))
+        let scope = TodoClipboardScope.scheduledMonth(
+            year: Calendar.current.component(.year, from: day), month: Calendar.current.component(.month, from: day)
+        )
+        let selection = SelectionManager()
+        let projection = TodoEditorProjection()
+        let editor = TodoListActionModule(store: store, selectionManager: selection).editorEntry
+        func verify(file: StaticString = #filePath, line: UInt = #line) {
+            let current = projection.sections(scope, selection: selection)
+            let expected = store.daySection(on: day).map {
+                [TodoEditorSectionSnapshot(section: $0, items: store.items(for: day), selectionManager: selection)]
+            } ?? []
+            XCTAssertEqual(current, expected, file: file, line: line)
+        }
+        verify()
+        for n in 1...10 {
+            let row = store.createItem(title: "a", dayDate: day)
+            verify()
+            editor.selectItem(row.id, shiftPressed: n.isMultiple(of: 2), cursorPosition: 1)
+            verify()
+            let changed = XCTestExpectation(description: "A cached projection invalidates its observer")
+            _ = withObservationTracking {
+                projection.sections(scope, selection: selection)
+            } onChange: { changed.fulfill() }
+            editor.titleChanged(row.id, .init(
+                beforeText: "a", afterText: "abc", beforeSelection: .init(location: 1, length: 0),
+                afterSelection: .init(location: 3, length: 0), kind: .insertion
+            ))
+            XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 0.1), .completed)
+            verify()
+            store.toggleComplete(row)
+            verify()
+            XCTAssertTrue(store.undo())
+            verify()
+            XCTAssertTrue(store.redo())
+            verify()
+            store.deleteItem(row)
+            verify()
+            XCTAssertTrue(store.undo())
+            verify()
+            XCTAssertEqual(projection.sections(.longTerm, selection: selection).map(\.items), [[], []])
+            XCTAssertEqual(projection.sections(.day(day), selection: selection).first?.items.count, n)
+            verify()
+        }
+        store.initialize(with: container.mainContext)
+        verify()
+    }
+
+    func testEditorPaletteTracksAppearanceAndSystemContrast() throws {
+        let colors = [TodoDesignTokens.paper, TodoDesignTokens.sidebar, TodoDesignTokens.selection,
+                      TodoDesignTokens.accent, TodoDesignTokens.ink]
+        let samples: [(NSAppearance.Name, [Int])] = [
+            (.aqua, [0xFFFFFF, 0xF0FAFF, 0xCCEFFF, 0x006EAC, 0x152E40]),
+            (.darkAqua, [0x16202E, 0x192B3D, 0x1C4769, 0x63D0FC, 0xECF5FF])
+        ]
+        for (name, expected) in samples {
+            try XCTUnwrap(NSAppearance(named: name)).performAsCurrentDrawingAppearance {
+                for (color, rgb) in zip(colors, expected) {
+                    guard let resolved = color.usingColorSpace(.sRGB) else { return XCTFail("sRGB") }
+                    for (channel, shift) in zip([resolved.redComponent, resolved.greenComponent, resolved.blueComponent], [16, 8, 0]) {
+                        XCTAssertEqual(Int((channel * 255).rounded()), rgb >> shift & 255)
+                    }
+                }
+            }
+        }
+        // AppKit 按当前系统设置解析高对比度名称。直接验证颜色选择，不改用户设置。
+        for name: NSAppearance.Name in [.accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua] {
+            for override: NSColor? in [nil, .labelColor, .separatorColor] {
+                let color = TodoDesignTokens.resolve(name, day: .white, night: .black, contrast: override)
+                XCTAssertEqual(color, override ?? (name == .accessibilityHighContrastAqua ? .white : .black))
+            }
+        }
+    }
+
     func testPreviewUsesOneInMemoryContextAndFixturePathsCannotEscape() throws {
         let preview = TodoPreviewSupport.sharedContainer
         XCTAssertTrue(preview === TodoPreviewSupport.sharedContainer)
         XCTAssertTrue(preview.configurations.allSatisfy(\.isStoredInMemoryOnly))
         XCTAssertTrue(try TestStore.memory().configurations.allSatisfy(\.isStoredInMemoryOnly))
         XCTAssertThrowsError(try TestStore.reopen(in: URL.temporaryDirectory.deletingLastPathComponent()))
+    }
+
+    func testTodayAndSidebarMatchEveryMonthBoundaryWithoutCreatingTasks() throws {
+        let calendar = Calendar.current
+        let center = NotificationCenter()
+        let workspace = NotificationCenter()
+        let container = try TestStore.memory()
+        let store = TodoStore.shared
+        store.initialize(with: container.mainContext)
+        defer { store.reset() }
+        for year in [2023, 2024, 2025, 2026] {
+            for month in 1...12 {
+                let start = try XCTUnwrap(calendar.date(from: DateComponents(year: year, month: month, day: 1)))
+                var now = start.addingTimeInterval(-1)
+                let clock = MainWindowDay(now: { now }, notifications: center, workspaceNotifications: workspace)
+                let target = SidebarDestination.month(year: year, month: month)
+                XCTAssertNotEqual(clock.month, target)
+                now = start
+                if month.isMultiple(of: 2) {
+                    workspace.post(name: NSWorkspace.didWakeNotification, object: nil)
+                    let deadline = Date.now.addingTimeInterval(1)
+                    while clock.date != start && Date.now < deadline {
+                        RunLoop.main.run(until: Date.now.addingTimeInterval(0.005))
+                    }
+                    XCTAssertEqual(clock.date, start)
+                }
+                XCTAssertEqual(clock.refresh(), target)
+                let section = store.getOrCreateSection(for: clock.date)
+                XCTAssertTrue(section === store.getOrCreateSection(for: start.addingTimeInterval(60)))
+                XCTAssertEqual(SidebarMonths(sections: store.validDaySections, currentMonth: clock.month).destinations.first,
+                               target)
+                XCTAssertTrue(store.items(for: start).isEmpty)
+                XCTAssertFalse(store.canUndo)
+            }
+        }
     }
 
     func testDayChangeWakeAndClockNotificationsRefreshTheMainWindowWithoutEdits() throws {

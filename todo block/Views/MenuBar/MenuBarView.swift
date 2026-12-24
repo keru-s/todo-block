@@ -16,23 +16,10 @@ struct MenuBarView: View {
 
     private var store: TodoStore { TodoStore.shared }
     private var selectionManager: SelectionManager { participation.selectionManager }
-    private let todaySectionId = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 1))
 
-    private var todayItems: [TodoItem] {
-        store.items(for: participation.displayedDate)
-    }
-
+    @State private var projection = TodoEditorProjection()
     private var editorSections: [TodoEditorSectionSnapshot] {
-        [
-            TodoEditorSectionSnapshot(
-                id: todaySectionId,
-                title: "今日待办",
-                destination: .scheduled(date: participation.displayedDate),
-                items: todayItems.map {
-                    TodoEditorItemSnapshot(item: $0, selectionManager: selectionManager)
-                }
-            )
-        ]
+        projection.sections(.day(participation.displayedDate), selection: selectionManager)
     }
 
     init(onOpenMainWindow: @escaping () -> Void = {}) {

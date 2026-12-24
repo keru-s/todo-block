@@ -13,10 +13,7 @@ struct LongTermListView: View {
 
     @State private var participation: TodoListParticipationModule
 
-    private var store: TodoStore { TodoStore.shared }
     private var selectionManager: SelectionManager { participation.selectionManager }
-    private let urgentSectionId = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1))
-    private let importantSectionId = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2))
 
     init(isActiveContext: Bool = true) {
         self.isActiveContext = isActiveContext
@@ -33,25 +30,9 @@ struct LongTermListView: View {
         )
     }
 
+    @State private var projection = TodoEditorProjection()
     private var editorSections: [TodoEditorSectionSnapshot] {
-        [
-            TodoEditorSectionSnapshot(
-                id: urgentSectionId,
-                title: "紧急",
-                destination: .longTerm(isUrgent: true),
-                items: store.longTermItems(isUrgent: true).map {
-                    TodoEditorItemSnapshot(item: $0, selectionManager: selectionManager)
-                }
-            ),
-            TodoEditorSectionSnapshot(
-                id: importantSectionId,
-                title: "重要",
-                destination: .longTerm(isUrgent: false),
-                items: store.longTermItems(isUrgent: false).map {
-                    TodoEditorItemSnapshot(item: $0, selectionManager: selectionManager)
-                }
-            )
-        ]
+        projection.sections(.longTerm, selection: selectionManager)
     }
 
     var body: some View {

@@ -25,7 +25,7 @@ final class todo_blockUITests: XCTestCase {
         let app = try makeIsolatedTodoApp(arguments: ["-showsCompletedInMainWindow", "NO", "-UITestSeedCopyMarkdown"])
         app.launch()
 
-        let titles = app.todoMainWindow().descendants(matching: .textView).matching(identifier: "todo-title")
+        let titles = app.todoMainWindow(requiringRows: true).descendants(matching: .textView).matching(identifier: "todo-title")
         func row(_ title: String) -> XCUIElement {
             titles.matching(NSPredicate(format: "value == %@", title)).firstMatch
         }
@@ -67,6 +67,31 @@ final class todo_blockUITests: XCTestCase {
     }
 
     @MainActor
+    private func clickSortCommand(
+        _ title: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        let menu = app.menuBars.menuBarItems["排序"]
+        menu.click()
+        let item = menu.menus.firstMatch.menuItems[title]
+        guard item.waitForExistence(timeout: 3), item.isEnabled else {
+            return XCTFail("排序菜单没有可用的\(title)", file: file, line: line)
+        }
+        // 直接点已展开的菜单项，避免 XCTest 再次点击菜单栏标题并切换开关。
+        item.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+        XCTAssertTrue(menu.menus.firstMatch.waitForNonExistence(timeout: 3), file: file, line: line)
+    }
+
+    // 定向按键异步入队。只等待旧行数消失，任何其他错误行数立即失败。
+    @MainActor
+    private func assertRowCount(
+        _ titles: XCUIElementQuery, from old: Int, to expected: Int,
+        file: StaticString = #filePath, line: UInt = #line
+    ) {
+        let count = waitForDesktopState("AX rows", whilePending: { $0 == old }) { titles.count }
+        XCTAssertEqual(count, expected, file: file, line: line)
+    }
+
+    @MainActor
     private func seededOutline(
         _ markdown: String, showsCompleted: Bool = false
     ) throws -> (XCUIApplication, XCUIElementQuery) {
@@ -76,7 +101,7 @@ final class todo_blockUITests: XCTestCase {
         ])
         app.launchEnvironment["TODO_UI_TEST_OUTLINE"] = markdown
         app.launch()
-        let titles = app.todoMainWindow().descendants(matching: .textView).matching(identifier: "todo-title")
+        let titles = app.todoMainWindow(requiringRows: true).descendants(matching: .textView).matching(identifier: "todo-title")
         XCTAssertTrue(titles.firstMatch.waitForExistence(timeout: 10))
         return (app, titles)
     }
@@ -113,12 +138,7 @@ final class todo_blockUITests: XCTestCase {
         XCTAssertEqual(c.frame.minY, original.y, accuracy: 1)
 
         c.click()
-        let menu = app.menuBars.menuBarItems["排序"]
-        menu.click()
-        let down = menu.menuItems["下移当前待办"]
-        XCTAssertTrue(down.waitForExistence(timeout: 3))
-        XCTAssertTrue(down.isEnabled)
-        down.click()
+        clickSortCommand("下移当前待办", in: app)
         XCTAssertEqual(c.frame.minX, row("B").frame.minX, accuracy: 1)
         XCTAssertGreaterThan(c.frame.minY, row("F").frame.minY)
         d.click()
@@ -130,9 +150,9 @@ final class todo_blockUITests: XCTestCase {
         app.sendKey(.a, .maskCommand)
         app.sendKey(.delete)
         app.sendKey(.delete)
-        XCTAssertFalse(d.exists)
+        XCTAssertTrue(d.waitForNonExistence(timeout: 3))
         XCTAssertTrue(e.exists)
-        XCTAssertEqual(titles.count, 5)
+        assertRowCount(titles, from: 6, to: 5)
         XCTAssertFalse(row("H").exists)
     }
 
@@ -182,11 +202,15 @@ final class todo_blockUITests: XCTestCase {
         app.sendKey(.a, .maskCommand)
         app.sendKey(.delete)
         app.sendKey(.delete)
-        XCTAssertFalse(row("D").exists)
+        XCTAssertTrue(row("D").waitForNonExistence(timeout: 3))
         XCTAssertTrue(row("E").exists, "删除 D 时不应带走 E")
-        XCTAssertEqual(titles.count, 5)
+        assertRowCount(titles, from: 6, to: 5)
         app.sendKey(.z, .maskCommand)
-        XCTAssertEqual(titles.count, 6)
+        assertRowCount(titles, from: 5, to: 6)
+        XCTAssertTrue(row("E").exists)
+        app.sendKey(.z, .maskCommand)
+        XCTAssertTrue(row("D").waitForExistence(timeout: 3))
+        XCTAssertEqual(row("D").frame.minX, row("E").frame.minX, accuracy: 1)
     }
 
     @MainActor
@@ -209,7 +233,7 @@ final class todo_blockUITests: XCTestCase {
         app.sendKey(.a, .maskCommand)
         app.sendKey(.delete)
         app.sendKey(.delete)
-        XCTAssertFalse(c.exists)
+        XCTAssertTrue(c.waitForNonExistence(timeout: 3))
         // 进度包含隐藏项。启动参数固定隐藏状态，避免切换用户的持久偏好。
         let header = app.todoMainWindow().staticTexts
         XCTAssertTrue(header["共 3 项，已完成 1 项"].waitForExistence(timeout: 3))
@@ -233,9 +257,7 @@ final class todo_blockUITests: XCTestCase {
         XCTAssertTrue(a.exists)
         b.click(forDuration: 0.8, thenDragTo: c)
         XCTAssertTrue(app.todoMainWindow().staticTexts["已选 2 项"].waitForExistence(timeout: 3))
-        let menu = app.menuBars.menuBarItems["排序"]
-        menu.click()
-        menu.menuItems["上移当前待办"].click()
+        clickSortCommand("上移当前待办", in: app)
         XCTAssertTrue(a.waitForNonExistence(timeout: 3))
         XCTAssertLessThan(b.frame.minY, c.frame.minY)
         app.sendKey(.z, .maskCommand)
@@ -280,24 +302,19 @@ final class todo_blockUITests: XCTestCase {
         XCTAssertGreaterThan(c.frame.minY, b.frame.minY)
         XCTAssertEqual(b.frame.minX, originalX, accuracy: 1)
         c.click()
-        let menu = app.menuBars.menuBarItems["排序"]
-        menu.click()
-        let up = menu.menuItems["上移当前待办"]
-        XCTAssertTrue(up.waitForExistence(timeout: 3))
-        XCTAssertTrue(up.isEnabled)
-        up.click()
+        clickSortCommand("上移当前待办", in: app)
         XCTAssertLessThan(c.frame.minY, b.frame.minY)
         XCTAssertEqual(b.frame.minX, c.frame.minX, accuracy: 1)
         c.click()
         app.sendKey(.a, .maskCommand)
         app.sendKey(.delete)
         app.sendKey(.delete)
-        XCTAssertFalse(c.exists)
+        XCTAssertTrue(c.waitForNonExistence(timeout: 3))
         XCTAssertTrue(b.exists, "删除 C 不应带走 B")
         XCTAssertFalse(h.exists)
         // 删除空行和清空标题是两次独立编辑。
         app.sendKey(.z, .maskCommand)
-        XCTAssertEqual(titles.count, 3)
+        assertRowCount(titles, from: 2, to: 3)
         app.sendKey(.z, .maskCommand)
         XCTAssertTrue(c.waitForExistence(timeout: 3))
         XCTAssertEqual(b.frame.minX, c.frame.minX, accuracy: 1)
@@ -317,7 +334,8 @@ final class todo_blockUITests: XCTestCase {
         app.sendKey(.a, .maskCommand)
         app.sendKey(.delete)
         app.sendKey(.delete)
-        XCTAssertEqual(titles.count, 2)
+        assertRowCount(titles, from: 3, to: 2)
+        XCTAssertEqual(titles.element(boundBy: 0).value as? String, "A")
         XCTAssertEqual(titles.element(boundBy: 1).value as? String, "C")
     }
 
@@ -365,12 +383,7 @@ final class todo_blockUITests: XCTestCase {
         let a = row("A"), b = row("B"), c = row("C")
         b.click(forDuration: 0.8, thenDragTo: c)
         XCTAssertTrue(app.todoMainWindow().staticTexts["已选 2 项"].waitForExistence(timeout: 3))
-        let menu = app.menuBars.menuBarItems["排序"]
-        menu.click()
-        let up = menu.menuItems["上移当前待办"]
-        XCTAssertTrue(up.waitForExistence(timeout: 3))
-        XCTAssertTrue(up.isEnabled)
-        up.click()
+        clickSortCommand("上移当前待办", in: app)
         XCTAssertLessThan(b.frame.minY, c.frame.minY)
         XCTAssertLessThan(c.frame.minY, a.frame.minY)
         XCTAssertEqual(b.frame.minX, c.frame.minX, accuracy: 1)
@@ -379,7 +392,7 @@ final class todo_blockUITests: XCTestCase {
         app.sendKey(.a, .maskCommand)
         app.sendKey(.delete)
         app.sendKey(.delete)
-        XCTAssertFalse(b.exists)
+        XCTAssertTrue(b.waitForNonExistence(timeout: 3))
         XCTAssertTrue(c.exists, "只删除 B，C 必须保留")
         XCTAssertTrue(a.exists)
     }
@@ -424,7 +437,7 @@ final class todo_blockUITests: XCTestCase {
         XCTAssertTrue(gamma.waitForNonExistence(timeout: 3))
         XCTAssertEqual(titles.count, 2)
         app.sendKey(.delete)
-        XCTAssertEqual(titles.count, 1)
+        assertRowCount(titles, from: 2, to: 1)
         XCTAssertTrue(alpha.exists)
         // 不再点选，直接输入。仅有行选择而没有文本焦点时，文字不会进入 Alpha。
         app.sendKey(.seven)

@@ -20,6 +20,33 @@ final class RegressionPropertyTests: XCTestCase {
         container = nil
     }
 
+    func testStructuralShortcutsLeaveEveryMarkedRevisionAndHistoryIntact() {
+        let rows = ["first", "focused", "last"].map { store.createItem(title: $0, dayDate: day) }
+        store.undoManager.clear()
+        let manager = SelectionManager()
+        manager.handleSelect(item: rows[1], cursorPosition: 1)
+        let before = TodoSelectionState(selectionManager: manager)
+        let text = TodoEditorTextView()
+        let module = TodoListActionModule(store: store, selectionManager: manager, activeTextViewProvider: { text })
+        for input in ["中", "zhong", "候选词", "🌊e\u{301}"] {
+            let range = text.hasMarkedText() ? text.markedRange() : NSRange(location: NSNotFound, length: 0)
+            text.setMarkedText(input, selectedRange: NSRange(location: input.utf16.count, length: 0),
+                               replacementRange: range)
+            let marked = text.markedRange()
+            for command in [TodoListCommand.moveUp, .moveDown, .toggleCompletion] {
+                XCTAssertEqual(module.commandAvailability(command), .unavailable(nil))
+                XCTAssertEqual(module.perform(command, invocation: .keyboardShortcut), .noChange)
+                XCTAssertEqual(text.markedRange(), marked)
+                XCTAssertTrue(text.hasMarkedText())
+                XCTAssertEqual(text.string, input)
+                XCTAssertEqual(store.items(for: day).map(\.id), rows.map(\.id))
+                XCTAssertTrue(rows.allSatisfy { !$0.isCompleted })
+                XCTAssertEqual(TodoSelectionState(selectionManager: manager), before)
+                XCTAssertFalse(store.canUndo)
+            }
+        }
+    }
+
     func testRangesFollowCurrentOrderVisibilityAndRestoredIdentities() {
         let selection = SelectionManager()
         let editor = TodoListActionModule(store: store, selectionManager: selection).editorEntry
@@ -158,6 +185,51 @@ final class RegressionPropertyTests: XCTestCase {
         }
     }
 
+    func testKeyboardStepExchangesWholeSiblingBranchesAcrossTightGaps() throws {
+        let manager = SelectionManager()
+        let moves = TodoParentChildGroupMoveModule(store: store, selectionManager: manager)
+        var sample = 0
+        for depth in 0...3 {
+            for children in [1, 2, 5] {
+                for gap in [Double(5500).ulp, 0.001, 1000] {
+                    sample += 1
+                    let date = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: sample, to: day))
+                    let levels = Array(0..<depth) + [depth, depth + 1, depth]
+                        + Array(repeating: depth + 1, count: children) + [depth]
+                    let rows = levels.enumerated().map { index, level in
+                        let row = store.createItem(title: "row \(index)", dayDate: date, indentLevel: level)
+                        row.sortOrder = 5500 + Double(index) * gap
+                        return row
+                    }
+                    let original = rows.map(\.id)
+                    let keys = rows.map(\.sortOrder)
+                    let exchanged = Array(rows.prefix(depth)) + Array(rows[(depth + 2)..<(rows.count - 1)])
+                        + Array(rows[depth..<(depth + 2)]) + [rows.last!]
+                    let expectedIDs = exchanged.map(\.id)
+                    let expectedLevels = exchanged.map(\.indentLevel)
+                    for direction in [TodoParentChildGroupMoveDirection.up, .down] {
+                        let root = rows[direction == .up ? depth + 2 : depth]
+                        manager.handleSelect(item: root, cursorPosition: 2)
+                        let before = TodoSelectionState(selectionManager: manager)
+                        store.undoManager.clear()
+                        XCTAssertEqual(moves.execute(.step(itemId: root.id, direction: direction)), .performed)
+                        let result = store.items(for: date)
+                        XCTAssertEqual(result.map(\.id), expectedIDs)
+                        XCTAssertEqual(result.map(\.indentLevel), expectedLevels)
+                        let sorted = result.map(\.sortOrder)
+                        XCTAssertTrue(zip(sorted, sorted.dropFirst()).allSatisfy(<))
+                        XCTAssertEqual(manager.cursorPosition, 2)
+                        XCTAssertTrue(store.undo())
+                        XCTAssertEqual(store.items(for: date).map(\.id), original)
+                        XCTAssertEqual(rows.map(\.sortOrder), keys)
+                        XCTAssertEqual(TodoSelectionState(selectionManager: manager), before)
+                        XCTAssertFalse(store.canUndo)
+                    }
+                }
+            }
+        }
+    }
+
     func testInsertionBetweenAdjacentDoublesRemainsStrictAndUndoable() throws {
         for exponent in [-5, 0, 10, 50] {
             let lower = pow(2.0, Double(exponent))
@@ -217,6 +289,38 @@ final class RegressionPropertyTests: XCTestCase {
             XCTAssertEqual(store.longTermItems(isUrgent: kind == .longTermUrgent).map(\.id), [a.id, inserted.id, b.id])
             XCTAssertTrue(store.undo())
             XCTAssertEqual(store.longTermItems(isUrgent: kind == .longTermUrgent).map(\.id), [a.id, b.id])
+        }
+    }
+
+    func testMenuDragReordersEveryPairOnlyWhilePopoverIsParticipating() throws {
+        let selection = SelectionManager(historyContext: .menuBar)
+        let menu = TodoListParticipationModule(actionModule: TodoListActionModule(
+            store: store, selectionManager: selection, commandScope: .today, allowsSidebarMoves: false,
+            todayProvider: { self.day }, activeTextViewProvider: { nil }
+        ), participationIdentity: .menuBar, retainsHistoryRevealsWhileInactive: false)
+        let ids = (0..<5).map { store.createItem(title: String($0), dayDate: day).id }
+        let target = TodoDropDestination.scheduled(date: day)
+        for index in ids.indices {
+            for slot in 0...ids.count where slot != index && slot != index + 1 {
+                store.undoManager.clear()
+                menu.beginTemporaryParticipation()
+                let entry = menu.editorEntry
+                let id = ids[index]
+                XCTAssertTrue(entry.prepareItemDrag(id))
+                entry.moveDraggedItemToSidebar(id, .longTerm)
+                XCTAssertFalse(store.canUndo)
+                var expected = ids
+                expected.remove(at: index)
+                expected.insert(id, at: index < slot ? slot - 1 : slot)
+                entry.moveDraggedItem(id, target, slot, 0)
+                XCTAssertEqual(store.items(for: day).map(\.id), expected)
+                XCTAssertTrue(store.undo())
+                XCTAssertEqual(store.items(for: day).map(\.id), ids)
+                menu.endTemporaryParticipation()
+                entry.moveDraggedItem(id, target, slot, 0)
+                XCTAssertFalse(store.canUndo)
+                XCTAssertEqual(store.items(for: day).map(\.id), ids)
+            }
         }
     }
 
@@ -366,6 +470,32 @@ final class RegressionPropertyTests: XCTestCase {
             XCTAssertEqual(store.undo(), !moved.isEmpty)
             XCTAssertTrue(store.items(for: day).isEmpty)
             XCTAssertEqual(store.items(for: previous).map(\.id), ids)
+        }
+    }
+
+    func testStartupKeepsOnlySectionsReferencedByScheduledRows() throws {
+        let days = try (-1...1).map { try XCTUnwrap(Calendar.current.date(byAdding: .day, value: $0, to: day)) }
+        for mask in 0..<8 {
+            store.reset()
+            container = try TestStore.memory()
+            let context = container.mainContext
+            var expected = Set<Date>()
+            for (i, date) in days.enumerated() {
+                context.insert(DaySection(date: date))
+                context.insert(TodoItem(title: "long", containerKindRaw: TodoContainerKind.longTermUrgent.rawValue, dayDate: date))
+                if mask & (1 << i) != 0 {
+                    context.insert(TodoItem(title: "scheduled", isCompleted: i == 1, dayDate: date))
+                    expected.insert(date)
+                }
+            }
+            try context.save()
+            store.initialize(with: context)
+            for _ in 0..<2 {
+                XCTAssertTrue(store.flushPendingChangesSync())
+                XCTAssertEqual(Set(try context.fetch(FetchDescriptor<DaySection>()).map(\.date)), expected)
+                XCTAssertEqual(store.validTodoItems.count, expected.count + days.count)
+                store.cleanupAllOrphanSections()
+            }
         }
     }
 
@@ -627,6 +757,71 @@ final class RegressionPropertyTests: XCTestCase {
         }
     }
 
+    func testPasteFollowsFocusedCandidateOrLastSelectedRowInEachScope() throws {
+        let calendar = Calendar.current
+        let month = TodoClipboardScope.scheduledMonth(year: calendar.component(.year, from: day),
+                                                       month: calendar.component(.month, from: day))
+        for kind in [TodoContainerKind.scheduled, .longTermUrgent, .longTermImportant] {
+            let rows = (0..<3).map { store.createItem(title: String($0), dayDate: day, containerKind: kind) }
+            let ids = rows.map(\.id)
+            let scopes: [TodoClipboardScope] = kind == .scheduled ? [.day(day), month] : [.longTerm]
+            for scope in scopes {
+                for mask in 1..<8 {
+                    let selected = ids.indices.filter { mask & (1 << $0) != 0 }
+                    for focus in [nil, UUID()] + ids.map(Optional.some) {
+                        let anchor = selected.first { ids[$0] == focus } ?? selected.last!
+                        let selection = TodoClipboardSelectionSnapshot(
+                            focusedItemId: focus, selectedItemIds: Set(selected.map { ids[$0] })
+                        )
+                        let markdown = selected.map { "- [ ] \($0)" }.joined(separator: "\n")
+                        XCTAssertEqual(store.exportMarkdown(scope: scope, selection: selection), markdown)
+                        let inserted = try XCTUnwrap(store.importMarkdown("- [ ] x", scope: scope, selection: selection), "kind=\(kind), mask=\(mask)")
+                        var expected = ids
+                        expected.insert(inserted.focusedItemId, at: anchor + 1)
+                        let destination = store.destination(for: rows[0])
+                        XCTAssertEqual(store.items(in: destination).map(\.id), expected)
+                        XCTAssertTrue(store.undo())
+                        XCTAssertEqual(store.items(in: destination).map(\.id), ids)
+                    }
+                }
+            }
+        }
+    }
+
+    func testPendingDeletionsTrackReloadSaveFailureAndIdentityReuse() throws {
+        struct Refused: Error {}
+        for count in [1, 4, 32] {
+            for reload in [false, true] {
+                let rows = (0..<count).map { store.createItem(title: String($0), dayDate: day) }
+                let ids = rows.map(\.id)
+                XCTAssertTrue(store.flushPendingChangesSync())
+                XCTAssertTrue(store.deleteItemsAsBatch(rows))
+                store.saveAction = { _ in throw Refused() }
+                XCTAssertFalse(store.flushPendingChangesSync())
+                if reload { store.initialize(with: container.mainContext) }
+                XCTAssertEqual(store.pendingDeletionIDs, Set(ids))
+                var saves = 0
+                store.saveAction = { context in saves += 1; try context.save() }
+                let unrelated = store.createItem(title: "other", dayDate: day)
+                let extraID = unrelated.id
+                XCTAssertEqual(saves, 0)
+                XCTAssertTrue(store.undo())
+                XCTAssertTrue(store.undo())
+                XCTAssertEqual(saves, 1)
+                XCTAssertTrue(store.pendingDeletionIDs.isEmpty)
+                XCTAssertTrue(store.flushPendingChangesSync())
+                store.initialize(with: container.mainContext)
+                XCTAssertEqual(store.items(for: day).map(\.id), ids)
+                XCTAssertNil(store.todoItemsCache[extraID])
+                store.saveAction = nil
+                XCTAssertTrue(store.redo())
+                XCTAssertTrue(store.flushPendingChangesSync())
+                XCTAssertTrue(store.pendingDeletionIDs.isEmpty)
+                XCTAssertTrue(store.items(for: day).isEmpty)
+            }
+        }
+    }
+
     func testRangeAfterLosingAnchorDoesNotRetainInvisibleSelection() {
         let manager = SelectionManager()
         let editor = TodoListActionModule(store: store, selectionManager: manager).editorEntry
@@ -702,6 +897,168 @@ final class RegressionPropertyTests: XCTestCase {
                 store.deleteItem(next)
             }
             store.deleteItem(parent)
+        }
+    }
+
+    func testFilteredTabMovesAcrossHiddenGroupsAndPreservesEveryTextRange() throws {
+        let selection = SelectionManager()
+        selection.hidesCompletedItems = true
+        let entry = TodoListActionModule(store: store, selectionManager: selection).editorEntry
+        for count in 1...4 {
+            let date = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: count, to: day))
+            let anchor = store.createItem(title: "anchor", dayDate: date).id
+            let hidden = (0..<count).map { index in
+                store.createItem(title: "hidden", isCompleted: true, dayDate: date, indentLevel: index).id
+            }
+            let root = store.createItem(title: "abc", dayDate: date).id
+            let child = store.createItem(title: "child", dayDate: date, indentLevel: 1).id
+            let before = store.items(for: date).map(TodoItemSnapshot.init)
+            for cursor in 0...3 {
+                for length in 0...(3 - cursor) {
+                    store.undoManager.clear()
+                    selection.configureSelection(focusedItemId: .some(root), selectedItemIds: [root],
+                                                 cursorPosition: cursor, textSelectionLength: length)
+                    let original = TodoSelectionState(selectionManager: selection)
+                    entry.indent(root)
+                    XCTAssertEqual(store.items(for: date).map(\.id), [anchor, root, child] + hidden)
+                    XCTAssertEqual(store.items(for: date).map(\.indentLevel), [0, 1, 2] + Array(0..<count))
+                    XCTAssertEqual(TodoSelectionState(selectionManager: selection), original)
+                    XCTAssertTrue(store.undo())
+                    XCTAssertFalse(store.canUndo)
+                    XCTAssertEqual(TodoSelectionState(selectionManager: selection), original)
+                    XCTAssertTrue(before.allSatisfy { row in
+                        store.todoItemsCache[row.id].map { row.matchesUserState(of: $0) } == true
+                    })
+                }
+            }
+        }
+    }
+
+    func testSingleDropAcrossMonthsKeepsHiddenSiblingOrderAndStoredDepth() throws {
+        let manager = SelectionManager()
+        manager.hidesCompletedItems = true
+        let entry = TodoListActionModule(store: store, selectionManager: manager).editorEntry
+        let id = store.createItem(title: "drag", dayDate: day).id
+        manager.configureSelection(focusedItemId: .some(id), selectedItemIds: [id])
+        for level in 1...4 {
+            let date = try XCTUnwrap(Calendar.current.date(byAdding: .month, value: level, to: day))
+            let target = TodoDropDestination.scheduled(date: date)
+            let anchor = store.createItem(title: "anchor", dayDate: date).id
+            let sibling = store.createItem(title: "hidden", isCompleted: true, dayDate: date, indentLevel: level)
+            let original = TodoItemSnapshot(from: sibling)
+            let layout = try XCTUnwrap(entry.dropLayout(id, destination: target))
+            for request in 1...6 {
+                store.undoManager.clear()
+                let predicted = try XCTUnwrap(layout.position(before: 2, indentLevel: request))
+                XCTAssertEqual(predicted.index, 2)
+                XCTAssertEqual(predicted.indentLevels, [1])
+                entry.moveDraggedItem(id, target, 2, request)
+                let actual = store.items(for: date)
+                XCTAssertEqual(actual.map(\.id), [anchor, original.id, id])
+                XCTAssertEqual(actual.map(\.indentLevel), [0, level, 1])
+                XCTAssertTrue(original.matchesUserState(of: sibling))
+                XCTAssertEqual(manager.visibleItems(in: actual).map(\.id), [anchor, id])
+                XCTAssertTrue(store.undo())
+                XCTAssertFalse(store.canUndo)
+                XCTAssertEqual(store.items(for: day).map(\.id), [id])
+                XCTAssertTrue(original.matchesUserState(of: sibling))
+            }
+        }
+    }
+
+    func testDropPreviewAndCommitAgreeAcrossHiddenBranchesAndHandles() throws {
+        let other = try XCTUnwrap(Calendar.current.date(byAdding: .month, value: 1, to: day))
+        let manager = SelectionManager()
+        manager.hidesCompletedItems = true
+        let moves = TodoParentChildGroupMoveModule(store: store, selectionManager: manager)
+        func make(_ date: Date) -> [UUID] {
+            [0, 1, 1, 0, 1, 2, 0].enumerated().map { i, depth in
+                store.createItem(title: "row \(i)", isCompleted: i == 2, dayDate: date, indentLevel: depth).id
+            }
+        }
+        let source = make(day), target = make(other)
+        let all = source + target
+        let baseline = try all.map { TodoItemSnapshot(from: try XCTUnwrap(store.todoItemsCache[$0])) }
+        var blocked = 0
+        for indices in [[5, 6], [0, 1, 3], [1, 4], [0, 4, 6]] {
+            let selected = Set(indices.map { source[$0] })
+            for handle in selected.sorted(by: { $0.uuidString < $1.uuidString }) {
+                manager.configureSelection(focusedItemId: .some(handle), selectedItemIds: selected,
+                                           lastSelectedId: .some(handle), cursorPosition: 2, focusesText: false)
+                let state = TodoSelectionState(selectionManager: manager)
+                for date in [day, other] {
+                    let dest = TodoDropDestination.scheduled(date: date)
+                    let original = date == day ? source : target
+                    let layout = try XCTUnwrap(moves.dropLayout(draggedItemId: handle, destination: dest))
+                    let moving = layout.sourceIndices.map { source[$0] }
+                    let kept = original.filter { !moving.contains($0) }
+                    XCTAssertEqual(layout.remainingIndices.map { original[$0] }, kept)
+                    for index in 0...original.count {
+                        for depth in 0...5 {
+                            let intent = TodoParentChildGroupMoveIntent.place(
+                                draggedItemId: handle, destination: dest, insertionIndex: index, indentLevel: depth
+                            )
+                            store.undoManager.clear()
+                            let decision = layout.decision(before: index, indentLevel: depth)
+                            let result = moves.execute(intent)
+                            switch decision {
+                            case .place(let position):
+                                var expected = kept
+                                expected.insert(contentsOf: moving, at: position.index)
+                                let actual = store.items(for: date)
+                                XCTAssertEqual(actual.map(\.id), expected)
+                                XCTAssertEqual(actual.dropFirst(position.index).prefix(moving.count).map(\.indentLevel),
+                                               position.indentLevels)
+                                if date == other {
+                                    XCTAssertEqual(store.items(for: day).map(\.id), source.filter { !moving.contains($0) })
+                                    XCTAssertEqual(result, .performed)
+                                }
+                                if result == .performed {
+                                    XCTAssertTrue(store.undo())
+                                    XCTAssertFalse(store.canUndo)
+                                }
+                            case .blockedByHiddenChild, .unavailable:
+                                if case .blockedByHiddenChild = decision { blocked += 1 }
+                                XCTAssertEqual(result, .noChange)
+                                XCTAssertFalse(store.canUndo)
+                            }
+                            XCTAssertEqual(TodoSelectionState(selectionManager: manager), state)
+                            XCTAssertTrue(baseline.allSatisfy { snapshot in
+                                store.todoItemsCache[snapshot.id].map { snapshot.matchesUserState(of: $0) } == true
+                            })
+                        }
+                    }
+                }
+            }
+        }
+        XCTAssertGreaterThan(blocked, 0)
+    }
+
+    func testMultipleDeleteUsesRowFocusAndRestoresAllMasks() throws {
+        let manager = SelectionManager()
+        let editor = TodoListActionModule(store: store, selectionManager: manager).editorEntry
+        let ids = (0..<5).map { store.createItem(title: "row \($0)", dayDate: day).id }
+        for mask in 1..<32 where mask.nonzeroBitCount > 1 {
+            let selected = ids.indices.filter { mask & (1 << $0) != 0 }.map { ids[$0] }
+            for focus in selected {
+                store.undoManager.clear()
+                manager.configureSelection(focusedItemId: .some(focus), selectedItemIds: Set(selected),
+                                           lastSelectedId: .some(focus), cursorPosition: 1, focusesText: false)
+                let original = TodoSelectionState(selectionManager: manager)
+                XCTAssertFalse(editor.deletePressed(focus, textSelection: .init(location: 0, length: 1)))
+                XCTAssertFalse(store.canUndo)
+                XCTAssertTrue(editor.deletePressed(focus, textSelection: .init(location: 1, length: 0)))
+                let kept = ids.filter { !selected.contains($0) }
+                XCTAssertEqual(store.items(for: day).map(\.id), kept)
+                if !kept.isEmpty {
+                    XCTAssertTrue(kept.contains(try XCTUnwrap(manager.focusedItemId)))
+                    XCTAssertFalse(manager.focusesText)
+                }
+                XCTAssertTrue(store.undo())
+                XCTAssertFalse(store.canUndo)
+                XCTAssertEqual(TodoSelectionState(selectionManager: manager), original)
+                XCTAssertEqual(store.items(for: day).map(\.id), ids)
+            }
         }
     }
 
