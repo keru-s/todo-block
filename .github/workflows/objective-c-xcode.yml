@@ -50,25 +50,9 @@ jobs:
             CODE_SIGNING_ALLOWED=NO
           ./scripts/test-release-signature.sh "build/DerivedData/Build/Products/Release/$APP_NAME.app"
 
-  desktop-ui:
-    name: Desktop UI
-    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
-    permissions:
-      contents: read
-    runs-on: macos-26-intel
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-      - name: Run UI suite on a dedicated desktop
-        run: |
-          ./scripts/run-ui-tests.sh --dedicated-desktop
-          ./scripts/verify-test-results.sh build/SignedDerivedData/Logs/Test/*.xcresult
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: desktop-ui-results
-          path: build/SignedDerivedData/Logs/Test/*.xcresult
-          retention-days: 7
+      - name: Compile desktop tests without launching the app
+        if: github.event_name == 'pull_request'
+        run: ./scripts/run-ui-tests.sh --build-only
 
   package:
     name: Package (${{ matrix.name }})

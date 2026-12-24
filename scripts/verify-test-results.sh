@@ -1,7 +1,6 @@
 #!/bin/bash
 set -euo pipefail
 
-# CI 的两个作业各有独立的全新 DerivedData。空套件和跳过用例均不能算全绿。
 if [[ $# != 1 || ! -d "$1" ]]; then
     echo "需要本次测试的唯一 xcresult。" >&2
     exit 1

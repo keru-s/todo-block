@@ -120,7 +120,9 @@ open "todo block.xcodeproj"
 
 `./run.sh --check` 运行后台测试并构建签名 Debug 版和界面样例，不打开窗口。只跑后台测试用 `./scripts/test.sh`。无参数运行 `./run.sh` 会启动日常版，已有实例时需明确指定 `--restart` 才会请求退出。手动查看拖放或输入法组词时，`./scripts/ui-harness/run.sh` 会打开独立的样例窗口。用 `TODO_DEV_TEAM` 指定签名团队，加 `--build-only` 可只构建样例。
 
-[Build and Release](.github/workflows/objective-c-xcode.yml) 在独立的 Mac 上为 PR 运行桌面测试。试用安装包时，可从分支手动运行该工作流，下载对应芯片的 DMG。分支构建不会发布版本。
+[Build and Release](.github/workflows/objective-c-xcode.yml) 自动运行后台测试，PR 另用 `./scripts/run-ui-tests.sh --build-only` 编译桌面套件，不启动界面。发布前在空闲的 Mac 桌面上退出待办，运行 `./scripts/run-ui-tests.sh --dedicated-desktop`。它使用独立的内存样例，会操作鼠标、键盘和系统剪贴板。只测启动耗时可在命令后加 `LaunchPerformanceTests`。
+
+试用安装包时，可从分支手动运行该工作流，下载对应芯片的 DMG。分支构建不会发布版本。
 
 ## 许可证
 

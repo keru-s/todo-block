@@ -117,9 +117,14 @@ def check_desktop_host():
         blocked = subprocess.run([script], env=env, capture_output=True)
         if blocked.returncode != 64:
             raise SystemExit("桌面测试缺少独立桌面保护")
-        command = subprocess.check_output([script, "--dedicated-desktop"], env=env, text=True).splitlines()
-        if [arg for arg in command if arg.startswith("TODO_HOST_SUFFIX=")] != ["TODO_HOST_SUFFIX=.desktop-tests"]:
-            raise SystemExit("桌面测试必须使用独立标识")
+        ci = dict(env, GITHUB_ACTIONS="true")
+        if subprocess.run([script, "--dedicated-desktop"], env=ci, capture_output=True).returncode == 0:
+            raise SystemExit("GitHub Actions 不得操作桌面")
+        for flag, environment, action in [("--build-only", ci, "build-for-testing"), ("--dedicated-desktop", env, "test")]:
+            command = subprocess.check_output([script, flag], env=environment, text=True).splitlines()
+            hosts = [arg for arg in command if arg.startswith("TODO_HOST_SUFFIX=")]
+            if command[0] != action or hosts != ["TODO_HOST_SUFFIX=.desktop-tests"]:
+                raise SystemExit(f"{flag} 必须使用独立测试宿主及 {action}")
 
 
 if __name__ == "__main__":

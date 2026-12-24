@@ -1,17 +1,8 @@
-//
-//  todo_blockUITestsLaunchTests.swift
-//  todo blockUITests
-//
-//  Created by 宋科儒 on 2026/1/17.
-//
-
 import XCTest
 
-final class todo_blockUITestsLaunchTests: XCTestCase {
+final class LaunchUITests: XCTestCase {
 
-    override class var runsForEachTargetApplicationUIConfiguration: Bool {
-        true
-    }
+    override class var runsForEachTargetApplicationUIConfiguration: Bool { true }
 
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -28,5 +19,13 @@ final class todo_blockUITestsLaunchTests: XCTestCase {
         attachment.name = "Launch Screen"
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+}
+
+final class LaunchPerformanceTests: XCTestCase {
+    @MainActor
+    func testLaunchPerformance() throws {
+        let app = try makeIsolatedTodoApp()
+        measure(metrics: [XCTApplicationLaunchMetric()]) { app.launch() }
     }
 }

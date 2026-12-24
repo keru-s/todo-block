@@ -50,7 +50,7 @@ extension XCTestCase {
 
 extension XCUIApplication {
     enum Key {
-        case a, c, x, z, seven, escape, tab, delete, `return`, upArrow, downArrow
+        case a, c, x, z, seven, escape, tab, delete, `return`, upArrow
 
         var code: CGKeyCode {
             let value = switch self {
@@ -64,7 +64,6 @@ extension XCUIApplication {
             case .delete: kVK_Delete
             case .return: kVK_Return
             case .upArrow: kVK_UpArrow
-            case .downArrow: kVK_DownArrow
             }
             return CGKeyCode(value)
         }
