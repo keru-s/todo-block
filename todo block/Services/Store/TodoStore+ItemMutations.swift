@@ -164,33 +164,26 @@ extension TodoStore {
 
         // rollback 后，属性读取可能仍命中旧缓存。记录待写对象，恢复时完整重放其快照。
         let changed = Set(modelContext.changedModelsArray.map { ObjectIdentifier($0) })
-        let insertedItemIds = Set(modelContext.insertedModelsArray.compactMap { ($0 as? TodoItem)?.id })
-        let insertedSectionIds = Set(modelContext.insertedModelsArray.compactMap { ($0 as? DaySection)?.id })
-
-        var persistedItems: [UUID: TodoItem]
-        var persistedSections: [DaySection]
+        let inserted = Set(modelContext.insertedModelsArray.map { ObjectIdentifier($0) })
+        var persistedItems: [UUID: TodoItem] = [:]
+        var persistedSections: [UUID: DaySection] = [:]
         do {
-            persistedItems = Dictionary(
-                uniqueKeysWithValues: try modelContext.fetch(FetchDescriptor<TodoItem>()).map { ($0.id, $0) })
-            persistedSections = try modelContext.fetch(FetchDescriptor<DaySection>())
+            for item in try modelContext.fetch(FetchDescriptor<TodoItem>()) where !inserted.contains(ObjectIdentifier(item)) {
+                persistedItems[item.id] = item
+            }
+            for day in try modelContext.fetch(FetchDescriptor<DaySection>()) where !inserted.contains(ObjectIdentifier(day)) {
+                persistedSections[day.id] = day
+            }
         } catch {
             Self.logger.error("restoreItemsAfterFailedSave preparation failed: \(error.localizedDescription, privacy: .public)")
             return false
         }
 
-        // 尚未落盘的对象会被 rollback 移除，不能在之后复用；它们会根据上方快照重新插入。
-        for itemId in insertedItemIds { persistedItems.removeValue(forKey: itemId) }
-        persistedSections.removeAll { insertedSectionIds.contains($0.id) }
-
-        // Fetch 会忽略待删除对象；把它们也带入重建清单，rollback 后复用原对象，
-        // 从而既不会重复插入同一 UUID，也不会为同一天重复创建 DaySection。
-        for item in modelContext.deletedModelsArray.compactMap({ $0 as? TodoItem })
-        where insertedItemIds.contains(item.id) == false { persistedItems[item.id] = item }
-        persistedSections.append(
-            contentsOf: modelContext.deletedModelsArray.compactMap { section in
-                guard let section = section as? DaySection, insertedSectionIds.contains(section.id) == false else { return nil }
-                return section
-            })
+        // 新插入的替代对象可能与待删除的原对象同 UUID。回滚后只能复用原对象。
+        for model in modelContext.deletedModelsArray where !inserted.contains(ObjectIdentifier(model)) {
+            if let item = model as? TodoItem { persistedItems[item.id] = item }
+            if let section = model as? DaySection { persistedSections[section.id] = section }
+        }
 
         modelContext.rollback()
 
@@ -211,12 +204,12 @@ extension TodoStore {
         for item in persistedItems.values { modelContext.delete(item) }
 
         var rebuiltSections: [UUID: DaySection] = [:]
-        for section in persistedSections {
+        for section in persistedSections.values {
             guard let snapshot = sections.removeValue(forKey: section.id) else {
                 modelContext.delete(section)
                 continue
             }
-            if daySectionsCache[section.id] == nil || changed.contains(ObjectIdentifier(section)) {
+            if daySectionsCache[section.id] !== section || changed.contains(ObjectIdentifier(section)) {
                 snapshot.apply(to: section)
             }
             rebuiltSections[section.id] = section

@@ -101,39 +101,30 @@ struct TodoOperationUnit {
 
 struct TodoItemSnapshot {
     let id: UUID
-    let createdAt: Date
     let title: String
     let isCompleted: Bool
     let indentLevel: Int
     let sortOrder: Double
     let containerKindRaw: String
-    let dayDate, updatedAt: Date
+    let dayDate, createdAt, updatedAt: Date
+}
 
+extension TodoItemSnapshot {
     init(from item: TodoItem) {
-        id = item.id
-        title = item.title
-        isCompleted = item.isCompleted
-        indentLevel = item.indentLevel
-        sortOrder = item.sortOrder
-        containerKindRaw = item.containerKindRaw
-        dayDate = item.dayDate
-        createdAt = item.createdAt
-        updatedAt = item.updatedAt
+        self.init(
+            id: item.id, title: item.title, isCompleted: item.isCompleted, indentLevel: item.indentLevel,
+            sortOrder: item.sortOrder, containerKindRaw: item.containerKindRaw, dayDate: item.dayDate,
+            createdAt: item.createdAt, updatedAt: item.updatedAt)
     }
 
     init(
         id: UUID = UUID(), title: String, isCompleted: Bool = false, indentLevel: Int, sortOrder: Double,
-        containerKindRaw: String, dayDate: Date, createdAt: Date = .now, updatedAt: Date = .now
+        containerKindRaw: String, dayDate: Date
     ) {
-        self.id = id
-        self.title = title
-        self.isCompleted = isCompleted
-        self.indentLevel = indentLevel
-        self.sortOrder = sortOrder
-        self.containerKindRaw = containerKindRaw
-        self.dayDate = Calendar.current.startOfDay(for: dayDate)
-        self.createdAt = createdAt
-        self.updatedAt = updatedAt
+        self.init(
+            id: id, title: title, isCompleted: isCompleted, indentLevel: indentLevel, sortOrder: sortOrder,
+            containerKindRaw: containerKindRaw, dayDate: Calendar.current.startOfDay(for: dayDate),
+            createdAt: .now, updatedAt: .now)
     }
 
     var kind: TodoContainerKind { TodoContainerKind(rawValue: containerKindRaw) ?? .scheduled }
@@ -152,25 +143,10 @@ struct TodoItemSnapshot {
         containerKindRaw: String? = nil, dayDate: Date? = nil
     ) -> TodoItemSnapshot {
         TodoItemSnapshot(
-            copying: self, title: title ?? self.title, isCompleted: isCompleted ?? self.isCompleted,
+            id: id, title: title ?? self.title, isCompleted: isCompleted ?? self.isCompleted,
             indentLevel: indentLevel ?? self.indentLevel, sortOrder: sortOrder ?? self.sortOrder,
             containerKindRaw: containerKindRaw ?? self.containerKindRaw,
-            dayDate: dayDate.map { Calendar.current.startOfDay(for: $0) } ?? self.dayDate)
-    }
-
-    private init(
-        copying original: Self, title: String, isCompleted: Bool, indentLevel: Int, sortOrder: Double,
-        containerKindRaw: String, dayDate: Date
-    ) {
-        id = original.id
-        createdAt = original.createdAt
-        updatedAt = .now
-        self.title = title
-        self.isCompleted = isCompleted
-        self.indentLevel = indentLevel
-        self.sortOrder = sortOrder
-        self.containerKindRaw = containerKindRaw
-        self.dayDate = dayDate
+            dayDate: dayDate.map { Calendar.current.startOfDay(for: $0) } ?? self.dayDate, createdAt: createdAt, updatedAt: .now)
     }
 }
 
