@@ -4,6 +4,10 @@ struct MarkdownTodoEntry: Equatable, Codable {
     let title: String
     let isCompleted: Bool
     let indentLevel: Int
+
+    var needsOriginalText: Bool {
+        title.first?.isWhitespace == true || title.last?.isWhitespace == true || title.contains(where: \.isNewline)
+    }
 }
 
 enum MarkdownTodoCodec {

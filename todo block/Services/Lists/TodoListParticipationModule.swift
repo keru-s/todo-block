@@ -87,6 +87,7 @@ import Observation
         if actionModule.commandScope?.isDaily == true {
             displayedDate = Calendar.current.startOfDay(for: actionModule.currentDate)
             actionModule.updateCommandScope(.day(displayedDate))
+            actionModule.reconcileSelection()
             requiresReopening = false
             editorGeneration += 1
             rebuildEditorEntry()

@@ -50,6 +50,22 @@ final class TodoListClipboardCommandTests: XCTestCase {
         XCTAssertTrue(urgent.isCompleted && important.isCompleted)
     }
 
+    func testToggleSelectionNeverWritesOutsideTheCommandScope() {
+        let store = TodoStore.shared
+        let today = store.createItem(title: "today", dayDate: .now)
+        let yesterday = store.createItem(title: "yesterday", dayDate: Calendar.current.startOfDay(for: .now).addingTimeInterval(-1))
+        let other = store.createItem(title: "long term", dayDate: .now, containerKind: .longTermUrgent)
+        selectionManager.configureSelection(
+            focusedItemId: .some(today.id), selectedItemIds: [today.id, yesterday.id, other.id])
+        let module = TodoListActionModule(store: store, selectionManager: selectionManager, commandScope: .today)
+        XCTAssertEqual(module.perform(.toggleCompletion), .performed)
+        XCTAssertTrue(today.isCompleted)
+        XCTAssertFalse(yesterday.isCompleted || other.isCompleted)
+        module.updateCommandScope(.scheduledMonth(year: 2000, month: 1))
+        XCTAssertEqual(module.toggleCompleted(itemId: today.id), .rejected(.itemNoLongerAvailable))
+        XCTAssertTrue(today.isCompleted)
+    }
+
     func testCutDeletesSelectionAsOneStepAndUndoDoesNotRewritePasteboard() {
         let store = TodoStore.shared
         let day = Date()

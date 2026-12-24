@@ -174,6 +174,26 @@ enum TodoTodayAdditionMode: String { case carryOver, blank }
         commandScope = scope
     }
 
+    func reconcileSelection() {
+        var state = selectionManager.state
+        if let focus = state.focusedItemId, !inScope(focus) { return selectionManager.clearAllSelection() }
+        state.selectedItemIds = state.selectedItemIds.filter { inScope($0) }
+        if let anchor = state.lastSelectedId, !inScope(anchor) { state.lastSelectedId = state.focusedItemId }
+        if state != selectionManager.state { selectionManager.restore(state) }
+    }
+
+    private func inScope(_ id: UUID) -> Bool {
+        guard let item = store.todoItemsCache[id] else { return false }
+        switch commandScope {
+        case nil: return true
+        case .longTerm: return item.containerKind != .scheduled
+        case .day(let date): return item.containerKind == .scheduled && Calendar.current.isDate(item.dayDate, inSameDayAs: date)
+        case .scheduledMonth(let year, let month):
+            let parts = Calendar.current.dateComponents([.year, .month], from: item.dayDate)
+            return item.containerKind == .scheduled && parts.year == year && parts.month == month
+        }
+    }
+
     func activateHistoryContext() { selectionManager.activateHistoryContext() }
 
     func restoreHistorySelection(
@@ -208,7 +228,7 @@ enum TodoTodayAdditionMode: String { case carryOver, blank }
             return store.commandItems(in: commandScope).isEmpty ? .unavailable(nil) : .available
         case .toggleCompletion:
             if activeTextView?.isComposingText == true { return .unavailable(nil) }
-            guard let focusedItemId = selectionManager.focusedItemId, store.todoItemsCache[focusedItemId] != nil else {
+            guard let focusedItemId = selectionManager.focusedItemId, inScope(focusedItemId) else {
                 return .unavailable(nil)
             }
             return .available
@@ -273,9 +293,11 @@ enum TodoTodayAdditionMode: String { case carryOver, blank }
                 return .noChange
             }
             let item = NSPasteboardItem()
-            guard let data = try? JSONEncoder().encode(payload.entries), item.setData(data, forType: Self.rowsType),
-                item.setString(payload.markdown, forType: .string)
-            else { return .noChange }
+            guard item.setString(payload.markdown, forType: .string) else { return .noChange }
+            if payload.entries.contains(where: \.needsOriginalText) {
+                guard let data = try? JSONEncoder().encode(payload.entries), item.setData(data, forType: Self.rowsType)
+                else { return .noChange }
+            }
             Self.pasteboard.clearContents()
             guard Self.pasteboard.writeObjects([item]) else { return .noChange }
             guard command == .cut else { return .performed }
@@ -355,14 +377,15 @@ enum TodoTodayAdditionMode: String { case carryOver, blank }
     private static func defaultActiveTextView() -> TodoEditorTextView? { NSApp.keyWindow?.firstResponder as? TodoEditorTextView }
 
     @discardableResult func toggleCompleted(itemId: UUID) -> TodoListActionResult {
-        guard let item = store.todoItemsCache[itemId] else {
+        guard let item = store.todoItemsCache[itemId], inScope(itemId) else {
             let result = TodoListActionResult.rejected(.itemNoLongerAvailable)
             feedbackPresenter.consume(result)
             return result
         }
         prepareForExternalAction()
         let selected = selectionManager.selectedItemIds
-        store.setCompletion(of: selected.contains(itemId) ? selected : [itemId], isCompleted: !item.isCompleted)
+        let ids: Set<UUID> = selected.count > 1 && selected.contains(itemId) ? selected.filter { inScope($0) } : [itemId]
+        store.setCompletion(of: ids, isCompleted: !item.isCompleted)
         return .performed
     }
 

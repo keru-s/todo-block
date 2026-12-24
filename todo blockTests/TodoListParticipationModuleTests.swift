@@ -325,7 +325,7 @@ final class TodoListParticipationModuleTests: XCTestCase {
 
     func testDateEditorActionClaimsBeforeChangingItsItem() {
         let store = TodoStore.shared
-        let item = store.createItem(title: "日期待办", dayDate: .now)
+        let item = store.createItem(title: "日期待办", dayDate: date(year: 2026, month: 7, day: 5))
         let longTerm = makeParticipation()
         let date = makeParticipation(
             scope: .scheduledMonth(year: 2026, month: 7)
@@ -618,7 +618,7 @@ final class TodoListParticipationModuleTests: XCTestCase {
         selection.handleSelect(item: firstItem, cursorPosition: 1)
         let first = makeParticipation(
             selectionManager: selection,
-            participationIdentity: .mainWindow
+            participationIdentity: .mainWindow, scope: .scheduledMonth(year: 2026, month: 8)
         )
         let other = makeParticipation(
             participationIdentity: .longTerm
@@ -930,6 +930,24 @@ final class TodoListParticipationModuleTests: XCTestCase {
         XCTAssertEqual(participation.visibleHistoryRevealRequest?.id, targetRequest?.id)
         XCTAssertEqual(participation.selectionManager.focusedItemId, item.id)
         XCTAssertEqual(participation.selectionManager.cursorPosition, 2)
+    }
+
+    func testReopeningMenuBarDropsSelectionMovedToAnotherList() {
+        let store = TodoStore.shared
+        let first = store.createItem(title: "stays", dayDate: .now)
+        let second = store.createItem(title: "moves", dayDate: .now)
+        let selection = SelectionManager(historyContext: .menuBar)
+        let menu = makeParticipation(selectionManager: selection, participationIdentity: .menuBar)
+        menu.updateTemporaryParticipation(isVisible: true)
+        selection.selectAll(orderedItemIds: [first.id, second.id])
+        menu.updateTemporaryParticipation(isVisible: false)
+        let move = TodoParentChildGroupMoveModule(store: store, selectionManager: SelectionManager())
+        XCTAssertEqual(move.execute(.placeInSidebar(draggedItemId: second.id, destination: .longTerm)), .performed)
+        menu.updateTemporaryParticipation(isVisible: true)
+        XCTAssertEqual(selection.selectedItemIds, [first.id])
+        XCTAssertEqual(ActiveListCommandCoordinator.shared.perform(.toggleCompletion), .performed)
+        XCTAssertTrue(first.isCompleted)
+        XCTAssertFalse(second.isCompleted)
     }
 
     func testMenuBarTemporarilyClaimsThenRestoresThePreviousList() {
