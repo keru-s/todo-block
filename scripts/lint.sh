@@ -2,6 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+xcrun python3 scripts/test-launch.py
+
 # 使用 Xcode 自带的解析器，不引入应用依赖。
 host="$(dirname "$(xcrun --find swiftc)")/../lib/swift/host"
 xcrun swift -I "$host" -L "$host" scripts/ArchitectureLint.swift
@@ -11,7 +13,10 @@ project='todo block.xcodeproj/project.pbxproj'
 plutil -convert xml1 -o - "$project" | xmllint --xpath '
   count(//dict[key[.="SWIFT_DEFAULT_ACTOR_ISOLATION"]/following-sibling::*[1]="MainActor"
     and key[.="SWIFT_VERSION"]/following-sibling::*[1]="6.0"
-    and key[.="PRODUCT_BUNDLE_IDENTIFIER"]/following-sibling::*[1]="com.insight.to-do-block"]) >= 2
+    and key[.="PRODUCT_BUNDLE_IDENTIFIER"]/following-sibling::*[1][
+      .="com.insight.to-do-block" or .="com.insight.to-do-block$(TODO_HOST_SUFFIX)"]]) = 2
+  and count(//dict[key[.="PRODUCT_BUNDLE_IDENTIFIER"]/following-sibling::*[1]="com.insight.to-do-block$(TODO_HOST_SUFFIX)" and ../key[.="name"]/following-sibling::*[1]="Debug"]) = 1
+  and not(//key[.="TODO_HOST_SUFFIX"])
   and count(//key[.="MACOSX_DEPLOYMENT_TARGET"]) >= 2
   and not(//key[.="MACOSX_DEPLOYMENT_TARGET"]/following-sibling::*[1][.!="15.7"])
   and not(//dict[key[.="isa"]/following-sibling::*[1]="PBXFileReference"

@@ -118,7 +118,7 @@ open "todo block.xcodeproj"
 
 ### Testing and distribution
 
-Run `./scripts/test.sh` for background tests. To inspect drag and drop or text composition, `./scripts/ui-harness/run.sh` opens a separate window with sample data. Set `TODO_DEV_TEAM` to choose a signing team. Use `--build-only` to build the sample without opening a window.
+Run `./run.sh --check` for background tests and signed Debug and sample builds without opening windows. Use `./scripts/test.sh` for background tests alone. Running `./run.sh` launches the daily app. If it is already running, only `--restart` requests that it quit. To inspect drag and drop or text composition, `./scripts/ui-harness/run.sh` opens a separate window with sample data. Set `TODO_DEV_TEAM` to choose a signing team. Use `--build-only` to build the sample without opening a window.
 
 [Build and Release](.github/workflows/objective-c-xcode.yml) runs desktop tests for pull requests on a separate Mac. To try a disk image without publishing a release, run the workflow on a branch and download the artifact for your processor.
 

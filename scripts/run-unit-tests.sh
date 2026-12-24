@@ -21,15 +21,18 @@ if [[ $# -eq 0 ]]; then
     selectors=("-only-testing:todo blockTests")
 fi
 
+# 本机不收集覆盖率。Xcode 在测试结束后取回运行数据会请求访问应用容器。
+coverage=(-enableCodeCoverage NO)
 signing=(CODE_SIGN_STYLE=Automatic "CODE_SIGN_IDENTITY=Apple Development" "DEVELOPMENT_TEAM=${TODO_DEV_TEAM:-4727XHULQX}")
 # GitHub 托管机没有开发证书，测试宿主使用本机 ad hoc 签名。
 if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+    coverage=(-enableCodeCoverage YES)
     signing=(CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=)
 fi
 
 log="$output/test.log"
 echo "完整单测日志  $log"
-if ! xcodebuild test -project "$repo/$project" -scheme "todo block" \
+if ! xcodebuild test "${coverage[@]}" TODO_HOST_SUFFIX=.background-tests -project "$repo/$project" -scheme "todo block" \
     -configuration Debug -destination 'platform=macOS' -parallel-testing-enabled NO \
     -derivedDataPath "$output/DerivedData" "${selectors[@]}" \
     CODE_SIGNING_ALLOWED=YES "${signing[@]}" PROVISIONING_PROFILE_SPECIFIER= \
