@@ -20,7 +20,7 @@ final class todo_blockUITestsLaunchTests: XCTestCase {
     @MainActor
     func testLaunch() throws {
         let app = try makeIsolatedTodoApp()
-        app.launch()
+        try app.launchIsolated()
 
         XCTAssertTrue(app.todoMainWindow().waitForExistence(timeout: 10))
 

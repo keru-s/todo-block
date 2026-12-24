@@ -28,5 +28,8 @@ xcodebuild test -enableCodeCoverage NO -project 'todo block.xcodeproj' -scheme '
     INFOPLIST_KEY_LSBackgroundOnly=YES CODE_SIGNING_ALLOWED=YES CODE_SIGN_STYLE=Automatic \
     'CODE_SIGN_IDENTITY=Apple Development' "DEVELOPMENT_TEAM=${TODO_DEV_TEAM:-4727XHULQX}" \
     PROVISIONING_PROFILE_SPECIFIER= >test.log 2>&1
-grep -E '^(FIRST_NS|SELECTION_NS|WRITE_NS)' test.log
+grep -E '^(FIRST_NS|SELECTION_NS|WRITE_NS|INTERACTION_NS)' test.log
 [[ $(grep -c '^SELECTION_NS ' test.log) == 27 ]]
+if [[ "$flags" == *-DHAS_EDITOR_PROJECTION* ]]; then
+    [[ $(grep -c '^INTERACTION_NS ' test.log) == 10 ]]
+fi

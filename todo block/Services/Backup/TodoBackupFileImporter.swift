@@ -52,6 +52,7 @@ private extension TodoBackupImportApplyResult {
                 title: "备份导入完成",
                 detail:
                     "新增 \(plan.previewAdditionCount) 条记录，更新 \(plan.previewUpdateCount) 条记录，保留本地 \(plan.previewKeptLocalCount) 条记录。"
+                    + (plan.removedDaySections.isEmpty ? "" : "已清理 \(plan.removedDaySections.count) 个空日期分组。")
             )
         case .noChanges: TodoBackupImportCompletionPresentation(title: "无需导入", detail: "当前数据已经符合这份备份的合并结果。")
         }

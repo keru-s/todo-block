@@ -104,7 +104,26 @@ def probe(source):
     return scores, records
 
 
+def check_desktop_host():
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        for command, body in [("pgrep", "exit 1"), ("xcodebuild", 'printf "%s\\n" "$@"')]:
+            stub = root / command
+            stub.write_text("#!/bin/bash\n" + body + "\n")
+            stub.chmod(0o700)
+        script = Path(__file__).with_name("run-ui-tests.sh").resolve()
+        (root / "dirname").symlink_to("/usr/bin/dirname")
+        env = {"PATH": tmp, "HOME": tmp}
+        blocked = subprocess.run([script], env=env, capture_output=True)
+        if blocked.returncode != 64:
+            raise SystemExit("桌面测试缺少独立桌面保护")
+        command = subprocess.check_output([script, "--dedicated-desktop"], env=env, text=True).splitlines()
+        if [arg for arg in command if arg.startswith("TODO_HOST_SUFFIX=")] != ["TODO_HOST_SUFFIX=.desktop-tests"]:
+            raise SystemExit("桌面测试必须使用独立标识")
+
+
 if __name__ == "__main__":
+    check_desktop_host()
     results, traces = probe(Path(__file__).resolve().parents[1] / "run.sh")
     if not all(results):
         print(*traces, sep="\n")

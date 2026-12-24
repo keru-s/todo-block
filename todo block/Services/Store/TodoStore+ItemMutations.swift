@@ -133,8 +133,7 @@ extension TodoStore {
         guard snapshots.isEmpty == false else { return true }
         // 只有同一身份的待删除记录会和 SwiftData 唯一键冲突。新行沿用合并保存。
         if snapshots.contains(where: { pendingDeletionIDs.contains($0.id) }), !flushPendingChangesSync() {
-            return restoreItemsAfterFailedSave(
-                existingSnapshots: todoItemsCache.values.map(TodoItemSnapshot.init(from:)), restoredSnapshots: snapshots)
+            return restoreItemsAfterFailedSave(snapshots)
         }
         guard snapshots.allSatisfy({ todoItemsCache[$0.id] == nil }) else { return false }
 
@@ -149,13 +148,14 @@ extension TodoStore {
         return true
     }
 
-    private func restoreItemsAfterFailedSave(existingSnapshots: [TodoItemSnapshot], restoredSnapshots: [TodoItemSnapshot]) -> Bool
-    {
+    private func restoreItemsAfterFailedSave(_ restored: [TodoItemSnapshot]) -> Bool {
         guard let modelContext else { return false }
+        var desiredItems = todoItemsCache.mapValues(TodoItemSnapshot.init(from:))
+        var sections = daySectionsCache.mapValues(TodoDaySectionSnapshot.init)
+        for snapshot in restored { desiredItems[snapshot.id] = snapshot }
 
-        var desiredSnapshots: [UUID: TodoItemSnapshot] = [:]
-        for snapshot in existingSnapshots + restoredSnapshots { desiredSnapshots[snapshot.id] = snapshot }
-
+        // rollback 后，属性读取可能仍命中旧缓存。记录待写对象，恢复时完整重放其快照。
+        let changed = Set(modelContext.changedModelsArray.map { ObjectIdentifier($0) })
         let insertedItemIds = Set(modelContext.insertedModelsArray.compactMap { ($0 as? TodoItem)?.id })
         let insertedSectionIds = Set(modelContext.insertedModelsArray.compactMap { ($0 as? DaySection)?.id })
 
@@ -187,44 +187,38 @@ extension TodoStore {
         modelContext.rollback()
 
         var rebuiltItems: [UUID: TodoItem] = [:]
-        for snapshot in desiredSnapshots.values {
-            let item: TodoItem
-            if let persistedItem = persistedItems[snapshot.id] {
-                snapshot.apply(to: persistedItem)
-                item = persistedItem
+        for (id, snapshot) in desiredItems {
+            let stamp = todoItemsCache[id] == nil ? Date.now : snapshot.updatedAt
+            if let item = persistedItems.removeValue(forKey: id) {
+                if todoItemsCache[id] == nil || changed.contains(ObjectIdentifier(item)) {
+                    snapshot.apply(to: item, updatedAt: stamp)
+                }
+                rebuiltItems[id] = item
             } else {
-                item = snapshot.makeItem()
+                let item = snapshot.makeItem(updatedAt: stamp)
                 modelContext.insert(item)
+                rebuiltItems[id] = item
             }
-            rebuiltItems[item.id] = item
         }
+        for item in persistedItems.values { modelContext.delete(item) }
 
-        for item in persistedItems.values where desiredSnapshots[item.id] == nil { modelContext.delete(item) }
-
-        let scheduledDates = Set(
-            rebuiltItems.values.compactMap { item -> Date? in
-                guard item.containerKind == .scheduled else { return nil }
-                return Calendar.current.startOfDay(for: item.dayDate)
-            })
         var rebuiltSections: [UUID: DaySection] = [:]
-        var sectionDates = Set<Date>()
         for section in persistedSections {
-            let date = Calendar.current.startOfDay(for: section.date)
-            if scheduledDates.contains(date) {
-                rebuiltSections[section.id] = section
-                sectionDates.insert(date)
-            } else {
+            guard let snapshot = sections.removeValue(forKey: section.id) else {
                 modelContext.delete(section)
+                continue
             }
-        }
-        for date in scheduledDates where sectionDates.contains(date) == false {
-            let section = DaySection(date: date, sortOrder: Double(Date().timeIntervalSince1970))
+            if changed.contains(ObjectIdentifier(section)) { snapshot.apply(to: section) }
             rebuiltSections[section.id] = section
-            modelContext.insert(section)
         }
-
+        for snapshot in sections.values {
+            let section = snapshot.makeSection()
+            modelContext.insert(section)
+            rebuiltSections[section.id] = section
+        }
         replaceItems(rebuiltItems)
         daySectionsCache = rebuiltSections
+        for date in Set(restored.compactMap(\.scheduledDate)) { ensureSectionMaterialized(for: date) }
         return true
     }
 
@@ -300,21 +294,30 @@ extension TodoStore {
     }
 }
 
+private extension TodoDaySectionSnapshot {
+    func apply(to section: DaySection) {
+        section.date = date
+        section.title = title
+        section.sortOrder = sortOrder
+        section.createdAt = createdAt
+        section.updatedAt = updatedAt
+    }
+}
+
 private extension TodoItemSnapshot {
-    func makeItem() -> TodoItem {
+    func makeItem(updatedAt: Date = .now) -> TodoItem {
         TodoItem(
             id: id, title: title, isCompleted: isCompleted, indentLevel: indentLevel, sortOrder: sortOrder,
-            containerKindRaw: containerKindRaw, dayDate: dayDate, createdAt: createdAt, updatedAt: .now)
+            containerKindRaw: containerKindRaw, dayDate: dayDate, createdAt: createdAt, updatedAt: updatedAt)
     }
 
-    func apply(to item: TodoItem, from previous: TodoItemSnapshot? = nil) {
-        let old = previous ?? TodoItemSnapshot(from: item)
-        if old.title != title { item.title = title }
-        if old.isCompleted != isCompleted { item.isCompleted = isCompleted }
-        if old.indentLevel != indentLevel { item.indentLevel = indentLevel }
-        if old.sortOrder != sortOrder { item.sortOrder = sortOrder }
-        if old.containerKindRaw != containerKindRaw { item.containerKindRaw = containerKindRaw }
-        if old.dayDate != dayDate { item.dayDate = dayDate }
-        item.updatedAt = .now
+    func apply(to item: TodoItem, from previous: TodoItemSnapshot? = nil, updatedAt: Date = .now) {
+        if previous?.title != title { item.title = title }
+        if previous?.isCompleted != isCompleted { item.isCompleted = isCompleted }
+        if previous?.indentLevel != indentLevel { item.indentLevel = indentLevel }
+        if previous?.sortOrder != sortOrder { item.sortOrder = sortOrder }
+        if previous?.containerKindRaw != containerKindRaw { item.containerKindRaw = containerKindRaw }
+        if previous?.dayDate != dayDate { item.dayDate = dayDate }
+        item.updatedAt = updatedAt
     }
 }

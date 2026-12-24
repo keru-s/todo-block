@@ -10,10 +10,10 @@ enum MarkdownTodoCodec {
     private static let indentUnit = 2
     private static let listLineRegex = try! NSRegularExpression(pattern: #"^([ \t]*)(?:[-*+]|\d+\.)\s+(?:\[( |x|X)\]\s+)?(.*)$"#)
 
-    static func encode(items: [TodoItem], normalizeBaseIndent: Bool = true) -> String {
+    static func encode(items: [TodoItemSnapshot]) -> String {
         guard !items.isEmpty else { return "" }
 
-        let baseIndent = if normalizeBaseIndent { items.map(\.indentLevel).min() ?? 0 } else { 0 }
+        let baseIndent = items.lazy.map(\.indentLevel).min() ?? 0
 
         return items.map { item in
             let relativeIndent = max(0, item.indentLevel - baseIndent)

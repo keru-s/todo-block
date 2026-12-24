@@ -23,7 +23,7 @@ final class todo_blockUITests: XCTestCase {
         continueAfterFailure = false
         // 启动参数仅对本进程生效，不改用户的显示偏好。
         let app = try makeIsolatedTodoApp(arguments: ["-showsCompletedInMainWindow", "NO", "-UITestSeedCopyMarkdown"])
-        app.launch()
+        try app.launchIsolated()
 
         let titles = app.todoMainWindow(requiringRows: true).descendants(matching: .textView).matching(identifier: "todo-title")
         func row(_ title: String) -> XCUIElement {
@@ -73,12 +73,14 @@ final class todo_blockUITests: XCTestCase {
         let menu = app.menuBars.menuBarItems["排序"]
         menu.click()
         let item = menu.menus.firstMatch.menuItems[title]
-        guard item.waitForExistence(timeout: 3), item.isEnabled else {
+        guard item.waitForExistence(timeout: 3), menu.isSelected, item.isHittable, item.isEnabled else {
             return XCTFail("排序菜单没有可用的\(title)", file: file, line: line)
         }
-        // 直接点已展开的菜单项，避免 XCTest 再次点击菜单栏标题并切换开关。
-        item.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
-        XCTAssertTrue(menu.menus.firstMatch.waitForNonExistence(timeout: 3), file: file, line: line)
+        item.click()
+        let open = waitForDesktopState("排序菜单", whilePending: { $0 }) {
+            menu.isSelected || (item.exists && item.isHittable)
+        }
+        XCTAssertFalse(open, "排序命令执行后菜单仍打开", file: file, line: line)
     }
 
     // 定向按键异步入队。只等待旧行数消失，任何其他错误行数立即失败。
@@ -100,7 +102,7 @@ final class todo_blockUITests: XCTestCase {
             "-showsCompletedInMainWindow", showsCompleted ? "YES" : "NO"
         ])
         app.launchEnvironment["TODO_UI_TEST_OUTLINE"] = markdown
-        app.launch()
+        try app.launchIsolated()
         let titles = app.todoMainWindow(requiringRows: true).descendants(matching: .textView).matching(identifier: "todo-title")
         XCTAssertTrue(titles.firstMatch.waitForExistence(timeout: 10))
         return (app, titles)

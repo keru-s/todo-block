@@ -221,7 +221,7 @@ final class BackupMenuUITests: XCTestCase {
         app = try makeIsolatedTodoApp(
             seedRecovery: seedRecovery, arguments: seedContent ? ["-UITestSeedContent"] : []
         )
-        app.launch()
+        try app.launchIsolated()
         // 主窗口出现意味着 ContentView.onAppear 已执行，
         // TodoBackupRecoveryCoordinator.hasRecoveryPoint 已按恢复点状态刷新。
         if app.todoMainWindow().waitForExistence(timeout: 10) == false {
@@ -229,7 +229,7 @@ final class BackupMenuUITests: XCTestCase {
             // app 进程状态、窗口列表、菜单栏内容——区分「进程没起来」
             // 「起来了但无窗口」「有窗口但标题不符」三种失败形态。
             let running = NSRunningApplication
-                .runningApplications(withBundleIdentifier: "com.insight.to-do-block")
+                .runningApplications(withBundleIdentifier: todoBundleID)
                 .map { "pid=\($0.processIdentifier) active=\($0.isActive) finishedLaunching=\($0.isFinishedLaunching)" }
                 .joined(separator: "; ")
             let windowTitles = app.windows.allElementsBoundByIndex.map { "'\($0.title)'" }

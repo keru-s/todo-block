@@ -87,6 +87,15 @@ struct SidebarMonths {
     let destinations: [SidebarDestination]
     let marked: Set<SidebarDestination>
 
+    func neighbors(year: Int, month: Int) -> (previous: SidebarDestination?, next: SidebarDestination?) {
+        var next: SidebarDestination?
+        for case let .month(y, m) in destinations {
+            if (y, m) < (year, month) { return (.month(year: y, month: m), next) }
+            if (y, m) > (year, month) { next = .month(year: y, month: m) }
+        }
+        return (nil, next)
+    }
+
     init(sections: [DaySection], currentMonth: SidebarDestination) {
         let marked = Set(sections.map { SidebarDestination.month(year: $0.year, month: $0.month) })
         self.marked = marked

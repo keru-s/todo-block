@@ -2,8 +2,10 @@ import Foundation
 
 extension TodoStore {
     func canCopy(scope: TodoClipboardScope, selection: TodoClipboardSelectionSnapshot) -> Bool {
-        clipboardGroups(scope).contains { rows in
-            rows.contains { $0.id == selection.focusedItemId || selection.selectedItemIds.contains($0.id) }
+        clipboardDestinations(scope).contains { destination in
+            orderedRows(in: destination).contains {
+                $0.row.id == selection.focusedItemId || selection.selectedItemIds.contains($0.row.id)
+            }
         }
     }
 
@@ -39,23 +41,24 @@ extension TodoStore {
         return TodoClipboardImportResult(createdItemIds: snapshots.map(\.id), focusedItemId: last.id)
     }
 
-    func commandItems(in scope: TodoClipboardScope) -> [TodoItem] { clipboardGroups(scope).flatMap { $0 } }
+    func commandItems(in scope: TodoClipboardScope) -> [TodoItem] { clipboardDestinations(scope).flatMap { items(in: $0) } }
 }
 
 private extension TodoStore {
-    func copyCandidates(scope: TodoClipboardScope, selection: TodoClipboardSelectionSnapshot) -> [TodoItem] {
-        let groups = clipboardGroups(scope)
-        let markdownOrder = scope == .longTerm ? Array(groups.reversed()) : groups
-        let scopeItemIds = Set(groups.joined().map(\.id))
-        var rootIds = selection.selectedItemIds.intersection(scopeItemIds)
-        if rootIds.isEmpty, let focusedItemId = selection.focusedItemId, scopeItemIds.contains(focusedItemId) {
-            rootIds = [focusedItemId]
+    func copyCandidates(scope: TodoClipboardScope, selection: TodoClipboardSelectionSnapshot) -> [TodoItemSnapshot] {
+        var destinations = clipboardDestinations(scope)
+        if scope == .longTerm { destinations.reverse() }
+        let groups = destinations.map { snapshots(in: $0) }
+        var roots = selection.selectedItemIds
+        if !groups.joined().contains(where: { roots.contains($0.id) }) {
+            guard let focus = selection.focusedItemId else { return [] }
+            roots = [focus]
         }
-        guard rootIds.isEmpty == false else { return [] }
-
-        return markdownOrder.flatMap { rows in
-            let covered = TodoHierarchyBlockEngine.itemIdsCoveredByBlocks(rootedAt: rootIds, in: rows)
-            return rows.filter { covered.contains($0.id) }
+        return groups.flatMap { rows -> [TodoItemSnapshot] in
+            if rows.allSatisfy({ roots.contains($0.id) }) { return rows }
+            let selected = TodoHierarchyBlockEngine.selectedBlocks(
+                rootedAt: roots, rows: rows.map { ($0.id, $0.indentLevel) })
+            return selected.blocks.flatMap { rows[$0.range] }
         }
     }
 
@@ -64,7 +67,7 @@ private extension TodoStore {
     ) {
         let candidates = copyCandidates(scope: scope, selection: selection)
         if let anchor = candidates.first(where: { $0.id == selection.focusedItemId }) ?? candidates.last {
-            return (anchor.dayDate, anchor.containerKind, anchor.id, anchor.indentLevel)
+            return (anchor.dayDate, anchor.kind, anchor.id, anchor.indentLevel)
         }
         switch scope {
         case .scheduledMonth(let year, let month):
@@ -75,7 +78,7 @@ private extension TodoStore {
         }
     }
 
-    func clipboardGroups(_ scope: TodoClipboardScope) -> [[TodoItem]] {
+    func clipboardDestinations(_ scope: TodoClipboardScope) -> [TodoDropDestination] {
         let calendar = Calendar.current
         switch scope {
         case .scheduledMonth(let year, let month):
@@ -84,11 +87,11 @@ private extension TodoStore {
             if uniqueDates.isEmpty, let latestDate = latestScheduledDate(year: year, month: month) {
                 uniqueDates.insert(latestDate)
             }
-            return uniqueDates.sorted().map { items(for: $0) }
+            return uniqueDates.sorted().map { .scheduled(date: $0) }
 
-        case .longTerm: return [longTermItems(isUrgent: true), longTermItems(isUrgent: false)]
+        case .longTerm: return [.longTerm(isUrgent: true), .longTerm(isUrgent: false)]
 
-        case .day(let date): return [items(for: date)]
+        case .day(let date): return [.scheduled(date: date)]
         }
     }
 }

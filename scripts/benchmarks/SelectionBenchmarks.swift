@@ -190,6 +190,108 @@ final class SelectionBenchmarks: XCTestCase {
     }
 
     #if HAS_EDITOR_PROJECTION
+    func testConsecutiveCompletionsAndFocus() async throws {
+        let day = Calendar.current.startOfDay(for: Date(timeIntervalSince1970: 1_780_000_000))
+        let scope = TodoClipboardScope.day(day)
+        for nested in [false, true] {
+            let container = try TestStore.memory()
+            let context = container.mainContext
+            context.autosaveEnabled = false
+            let store = TodoStore.shared
+            defer { store.reset() }
+            context.insert(DaySection(date: day))
+            let rows = (0..<100).map { i in
+                TodoItem(title: "row \(i)", isCompleted: i >= 80, indentLevel: nested ? i % 2 : 0,
+                         sortOrder: Double(i), dayDate: day)
+            }
+            for row in rows { context.insert(row) }
+            try context.save()
+            store.initialize(with: context)
+            let selection = SelectionManager()
+            let module = TodoListParticipationModule(actionModule: TodoListActionModule(
+                store: store, selectionManager: selection, commandScope: scope))
+            module.appear(isActive: true)
+            let editor = module.editorEntry
+            let projection = TodoEditorProjection()
+            let controller = TodoEditorViewController()
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 600),
+                                  styleMask: [.titled, .resizable], backing: .buffered, defer: true)
+            window.contentViewController = controller
+            defer {
+                module.update(isActive: false)
+                window.contentViewController = nil
+            }
+            func render() {
+                controller.update(sections: projection.sections(scope, selection: selection), emptyTitle: "", editorEntry: editor)
+                controller.view.layoutSubtreeIfNeeded()
+            }
+            render()
+            var focus = [UInt64](), toggle = [UInt64]()
+            for i in 0..<34 {
+                let row = rows[i * 2]
+                let start = DispatchTime.now().uptimeNanoseconds
+                editor.selectItem(row.id, shiftPressed: false, cursorPosition: 0)
+                render()
+                while (window.firstResponder as? TodoEditorTextView)?.string != row.title {
+                    guard DispatchTime.now().uptimeNanoseconds - start < 1_000_000_000 else {
+                        return XCTFail("文本编辑器未接管输入")
+                    }
+                    await Task.yield()
+                }
+                let ready = DispatchTime.now().uptimeNanoseconds - start
+                let begin = DispatchTime.now().uptimeNanoseconds
+                editor.toggleCompleted(row.id)
+                render()
+                let elapsed = DispatchTime.now().uptimeNanoseconds - begin
+                if i >= 3 { focus.append(ready); toggle.append(elapsed) }
+                XCTAssertTrue(row.isCompleted)
+                XCTAssertEqual(rows[i * 2 + 1].isCompleted, nested)
+                XCTAssertEqual(store.items(for: day).filter(\.isCompleted).count, 20 + (i + 1) * (nested ? 2 : 1))
+                XCTAssertFalse(window.isVisible || window.isKeyWindow)
+            }
+            let kind = nested ? "nested" : "flat"
+            print("INTERACTION_NS", kind, "focus", focus.map(String.init).joined(separator: ","))
+            print("INTERACTION_NS", kind, "toggle", toggle.map(String.init).joined(separator: ","))
+        }
+    }
+
+    func testCopyGroup() throws {
+        for count in [100, 1000, 10000] {
+            let container = try TestStore.memory()
+            let context = container.mainContext
+            context.autosaveEnabled = false
+            let store = TodoStore.shared
+            defer { store.reset() }
+            let day = Calendar.current.startOfDay(for: .now)
+            context.insert(DaySection(date: day))
+            var ids = [UUID]()
+            for i in 0..<count {
+                let row = TodoItem(title: "row \(i)", indentLevel: i % 2, sortOrder: Double(i), dayDate: day)
+                ids.append(row.id)
+                context.insert(row)
+            }
+            try context.save()
+            store.initialize(with: context)
+            for partial in [false, true] {
+                let roots = Set(ids.indices.filter { !partial || $0 % 4 == 0 }.map { ids[$0] })
+                let selection = TodoClipboardSelectionSnapshot(focusedItemId: nil, selectedItemIds: roots)
+                let indices = ids.indices.filter { !partial || $0 % 4 < 2 }
+                let expectedIDs = Set(indices.map { ids[$0] })
+                let expected = indices.map { ($0 % 2 == 0 ? "" : "  ") + "- [ ] row \($0)" }.joined(separator: "\n")
+                var times = [UInt64]()
+                for i in 0..<12 {
+                    let start = DispatchTime.now().uptimeNanoseconds
+                    let result = store.exportMarkdown(scope: .day(day), selection: selection)
+                    let elapsed = DispatchTime.now().uptimeNanoseconds - start
+                    XCTAssertEqual(result?.ids, expectedIDs)
+                    XCTAssertEqual(result?.markdown, expected)
+                    if i > 0 { times.append(elapsed) }
+                }
+                print("INTERACTION_NS", count, partial ? "subtrees" : "copy", times.map(String.init).joined(separator: ","))
+            }
+        }
+    }
+
     func testWriteCosts() throws {
         let container = try TestStore.memory()
         let context = container.mainContext

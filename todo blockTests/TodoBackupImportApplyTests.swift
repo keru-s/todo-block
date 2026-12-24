@@ -736,3 +736,59 @@ final class TodoBackupImportApplyTests: XCTestCase {
         )
     }
 }
+
+extension TodoBackupImportApplyTests {
+    func testImportWithoutScheduledItemsDoesNotCreateOrCleanUpEmptyDays() throws {
+        let store = TodoStore.shared
+        let recovery = try makeRecoveryStore()
+        let existing = store.getOrCreateTodaySection()
+        let empty = TodoBackupDaySection(
+            id: UUID(), date: .init(year: 2022, month: 1, day: 2), title: "empty", sortOrder: 0,
+            createdAt: .now, updatedAt: .now)
+        let doc = TodoBackupDocument(exportedAt: .now, items: [], daySections: [empty])
+        let plan = try TodoBackupWorkflow.previewImport(data: TodoBackupCodec.encode(doc), into: store)
+        XCTAssertFalse(plan.hasDataChanges)
+        XCTAssertTrue(plan.previewContent.removedDates.isEmpty)
+        XCTAssertEqual(plan.previewKeptLocalCount, 1)
+        XCTAssertEqual(try TodoBackupWorkflow.applyImport(plan: plan, into: store, recoveryStore: recovery), .noChanges)
+        XCTAssertEqual(store.validDaySections.map(\.id), [existing.id])
+        XCTAssertFalse(recovery.hasRecoveryPoint)
+    }
+
+    func testPreviewMatchesFinalSectionsAfterMovingLastScheduledItem() throws {
+        let store = TodoStore.shared
+        let recovery = try makeRecoveryStore()
+        let first = TodoBackupCalendarDate(year: 2026, month: 12, day: 31)
+        let next = TodoBackupCalendarDate(year: 2027, month: 1, day: 1)
+        let day = try XCTUnwrap(first.date())
+        for keepSibling in [false, true] {
+            for importOldSection in [false, true] {
+                store.reset()
+                let container = try TestStore.memory()
+                store.initialize(with: container.mainContext)
+                let item = store.createItem(title: "moving", dayDate: day)
+                if keepSibling { _ = store.createItem(title: "stays", dayDate: day) }
+                XCTAssertTrue(store.flushPendingChangesSync())
+                let stamp = item.updatedAt.addingTimeInterval(60)
+                let incoming = TodoBackupItem(
+                    id: item.id, title: item.title, isCompleted: false, indentLevel: 0, sortOrder: item.sortOrder,
+                    containerKind: .scheduled, dayDate: next, createdAt: item.createdAt, updatedAt: stamp)
+                let dates = importOldSection ? [first, next] : [next]
+                let document = TodoBackupDocument(exportedAt: stamp, items: [incoming], daySections: dates.map {
+                    TodoBackupDaySection(id: UUID(), date: $0, title: "imported", sortOrder: 1,
+                                         createdAt: stamp, updatedAt: stamp)
+                })
+                let plan = try TodoBackupWorkflow.previewImport(data: TodoBackupCodec.encode(document), into: store)
+                XCTAssertEqual(plan.previewContent.removedDates, keepSibling ? [] : [first])
+                XCTAssertEqual(plan.previewKeptLocalCount, keepSibling ? (importOldSection ? 1 : 2) : 0)
+                XCTAssertEqual(plan.previewUpdateCount, keepSibling && importOldSection ? 2 : 1)
+                XCTAssertEqual(plan.previewContent.daySectionUpdates.count, keepSibling && importOldSection ? 1 : 0)
+                XCTAssertEqual(try TodoBackupWorkflow.applyImport(plan: plan, into: store, recoveryStore: recovery), .applied)
+                XCTAssertEqual(store.items(for: try XCTUnwrap(next.date())).count, 1)
+                XCTAssertEqual(store.daySection(on: day) != nil, keepSibling)
+                try TodoBackupWorkflow.restoreLatestImportCheckpoint(into: store, recoveryStore: recovery)
+                XCTAssertEqual(store.items(for: day).count, keepSibling ? 2 : 1)
+            }
+        }
+    }
+}

@@ -182,6 +182,23 @@ final class TodoListPresentationTests: XCTestCase {
         XCTAssertEqual(SidebarMonths(sections: [], currentMonth: day.month).destinations, [.month(year: 2027, month: 1)])
     }
 
+    func testMonthArrowsKeepWorkingAfterSelectedMonthLosesItsLastSection() throws {
+        let previous = SidebarDestination.month(year: 2025, month: 12)
+        let next = SidebarDestination.month(year: 2026, month: 2)
+        let days = try [12, 1].map { month in
+            DaySection(date: try XCTUnwrap(Calendar.current.date(from: DateComponents(
+                year: month == 12 ? 2025 : 2026, month: month, day: 1))))
+        }
+        for sections in [days, Array(days.prefix(1))] {
+            let index = SidebarMonths(sections: sections, currentMonth: next)
+            let neighbors = index.neighbors(year: 2026, month: 1)
+            XCTAssertEqual(neighbors.previous, previous)
+            XCTAssertEqual(neighbors.next, next)
+            XCTAssertNil(index.neighbors(year: 2025, month: 12).previous)
+            XCTAssertNil(index.neighbors(year: 2026, month: 2).next)
+        }
+    }
+
     func testMonthGridUsesExistingDestinationsAndKeepsCurrentMonthUnmarkedWhenEmpty() throws {
         let now = SidebarDestination.month(year: 2026, month: 12)
         let days = try [(2026, 8, 1), (2023, 2, 2), (2026, 8, 15), (2023, 10, 3)].map { year, month, day in

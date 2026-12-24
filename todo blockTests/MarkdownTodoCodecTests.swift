@@ -14,7 +14,7 @@ final class MarkdownTodoCodecTests: XCTestCase {
         let parent = TodoItem(title: "Parent", isCompleted: false, indentLevel: 2)
         let child = TodoItem(title: "Child", isCompleted: true, indentLevel: 3)
 
-        let output = MarkdownTodoCodec.encode(items: [parent, child], normalizeBaseIndent: true)
+        let output = MarkdownTodoCodec.encode(items: [parent, child].map(TodoItemSnapshot.init(from:)))
         let expected = """
         - [ ] Parent
           - [x] Child

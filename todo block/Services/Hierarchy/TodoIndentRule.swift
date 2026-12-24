@@ -46,11 +46,7 @@ enum TodoIndentRule {
                 let index = target < start ? target : target - range.count
                 let order = TodoInsertionOrder(count: after.count, at: index, in: remaining, by: \.sortOrder)
                 for i in after.indices { after[i] = after[i].replacing(sortOrder: order.inserted[i]) }
-                if let keys = order.reindexed {
-                    adjustments = zip(remaining, keys).compactMap { row, key in
-                        row.sortOrder == key ? nil : .init(before: row, after: row.replacing(sortOrder: key))
-                    }
-                }
+                adjustments = order.adjustments(in: remaining)
             }
         }
 

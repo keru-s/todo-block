@@ -28,7 +28,7 @@ if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
     signing=(CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=)
 fi
 
-exec xcodebuild test -project "todo block.xcodeproj" -scheme "Desktop UI" \
+exec xcodebuild test TODO_HOST_SUFFIX=.desktop-tests -project "todo block.xcodeproj" -scheme "Desktop UI" \
     -configuration Debug -destination 'platform=macOS' -parallel-testing-enabled NO \
     -derivedDataPath build/SignedDerivedData "${selectors[@]}" \
     CODE_SIGNING_ALLOWED=YES "${signing[@]}" PROVISIONING_PROFILE_SPECIFIER=

@@ -13,7 +13,7 @@ struct TodoBackupImportPreviewView: View {
 
             VStack(alignment: .leading, spacing: 0) {
                 Text("导入备份预览").font(.title.weight(.semibold)).accessibilityAddTraits(.isHeader)
-                Text(plan.hasDataChanges ? "确认后自动合并。备份中没有的本地记录会保留。" : "没有需要写入的更改，本地数据将保持不变。").foregroundStyle(
+                Text(plan.hasDataChanges ? "确认后自动合并。备份中没有的本地待办会保留。" : "没有需要写入的更改，本地数据将保持不变。").foregroundStyle(
                     TodoDesignTokens.secondaryText
                 ).padding(.top, 6).padding(.bottom, 20)
                 rule
@@ -55,6 +55,9 @@ private struct BackupSummary: View {
             summary("新增", symbol: "plus.circle", count: content.additionCount)
             summary("更新", symbol: "arrow.triangle.2.circlepath", count: content.updateCount)
             summary("保留本地", symbol: "internaldrive", count: content.keptLocalCount).help("包含只在本地存在的记录，以及比较后保留本地版本的记录")
+            if !content.removedDates.isEmpty {
+                summary("清理空分组", symbol: "minus.circle", count: content.removedDates.count)
+            }
             summary("无变化", symbol: "equal.circle", count: content.unchangedCount)
 
             Color(nsColor: TodoDesignTokens.rule).frame(height: 1).padding(.vertical, 18)
@@ -83,6 +86,11 @@ private struct BackupReviewDetails: View {
 
     var body: some View {
         LazyVStack(alignment: .leading, spacing: 22) {
+            if !content.removedDates.isEmpty {
+                Text("以下日期在合并后没有待办，将移除日期分组").font(.headline)
+                Text(verbatim: content.removedDates.map(\.canonicalString).joined(separator: "、"))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             BackupChangeGroup(title: "更新待办", changes: content.itemUpdates, row: item)
             BackupChangeGroup(title: "保留本地待办", changes: content.itemsKeptLocal, row: item)
             BackupChangeGroup(title: "更新日期分组", changes: content.daySectionUpdates, row: day)
@@ -193,18 +201,18 @@ private struct BackupComparison: View {
 extension TodoBackupFieldDifference {
     func displayValue(_ raw: String) -> String {
         guard !raw.isEmpty else { return "（空）" }
-        switch fieldName {
-        case "创建时间", "更新时间":
+        switch field {
+        case .created, .updated:
             guard let date = try? Date(raw, strategy: .iso8601) else { return raw }
             return date.formatted(date: .numeric, time: .standard)
-        case "容器":
+        case .container:
             switch TodoContainerKind(rawValue: raw) {
             case .scheduled: return "日程"
             case .longTermUrgent: return "长期 · 紧急"
             case .longTermImportant: return "长期 · 重要"
             case nil: return raw
             }
-        default: return raw
+        case .title, .completion, .indent, .order, .day: return raw
         }
     }
 }

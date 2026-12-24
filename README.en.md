@@ -97,7 +97,7 @@ In the schedule and Long Term, `Tab` skips hidden tasks. If indenting would put 
 
 Choose File → Export Backup (导出备份…) to save tasks and date groups as JSON. On another Mac, choose File → Import Backup (导入备份…) and review the preview before confirming the merge. Tasks missing from the backup stay on the receiving Mac.
 
-The summary on the left counts both tasks and date groups. On the right, **采用** marks the version the app will keep. In this example, the app takes the print review task from the backup and keeps the local task about opening hours. In each case, the most recent edit wins. When the timestamps match but the contents differ, the app keeps the local version.
+The summary on the left counts both tasks and date groups. The preview shows which empty date groups the merge will remove. On the right, **采用** marks the version the app will keep. In this example, the app takes the print review task from the backup and keeps the local task about opening hours. In each case, the most recent edit wins. When the timestamps match but the contents differ, the app keeps the local version.
 
 <img src="docs/images/backup-preview.png" width="800" alt="Import preview showing one addition, one update, one local version kept, and 26 unchanged records. Two comparisons highlight the chosen titles.">
 

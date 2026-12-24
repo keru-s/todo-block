@@ -72,9 +72,14 @@ enum TodoBackupValidationError: LocalizedError {
         var daySectionUpdates: [TodoBackupDaySectionChange] = []
         var daySectionsKeptLocal: [TodoBackupDaySectionChange] = []
         var unchangedDaySectionDates: [TodoBackupCalendarDate] = []
-        let importedSectionDates = Set(document.daySections.map(\.date))
+        var mergedItems = localItems
+        for change in updates { mergedItems[change.id] = change.imported }
+        for added in additions { mergedItems[added.id] = added }
+        let occupied = Set(mergedItems.values.compactMap { $0.containerKind == .scheduled ? $0.dayDate : nil })
+        let incoming = document.daySections.filter { occupied.contains($0.date) }
+        let importedSectionDates = Set(incoming.map(\.date))
 
-        for imported in document.daySections {
+        for imported in incoming {
             guard let local = localSectionsByDate[imported.date] else {
                 daySectionAdditions.append(imported)
                 continue
@@ -92,15 +97,24 @@ enum TodoBackupValidationError: LocalizedError {
             if reason == .importedNewer { daySectionUpdates.append(change) } else { daySectionsKeptLocal.append(change) }
         }
 
-        let localOnlyDaySectionDates = localSectionsByDate.keys.filter { importedSectionDates.contains($0) == false }.sorted {
-            $0.canonicalString < $1.canonicalString
+        let willWrite = !additions.isEmpty || !updates.isEmpty || !daySectionAdditions.isEmpty || !daySectionUpdates.isEmpty
+        var removed: [TodoBackupDaySection] = []
+        var localOnlyDaySectionDates: [TodoBackupCalendarDate] = []
+        for date in localSectionsByDate.keys.sorted(by: { $0.canonicalString < $1.canonicalString })
+        where !importedSectionDates.contains(date) {
+            if willWrite, !occupied.contains(date), let section = localSectionsByDate[date] {
+                removed.append(section)
+            } else {
+                localOnlyDaySectionDates.append(date)
+            }
         }
 
         return TodoBackupMergePlan(
             sourceDocument: document, additions: additions, updates: updates, keptLocal: keptLocal,
             localOnlyItemIDs: localOnlyItemIDs, unchangedItemIDs: unchangedItemIDs, daySectionAdditions: daySectionAdditions,
             daySectionUpdates: daySectionUpdates, daySectionsKeptLocal: daySectionsKeptLocal,
-            localOnlyDaySectionDates: localOnlyDaySectionDates, unchangedDaySectionDates: unchangedDaySectionDates)
+            localOnlyDaySectionDates: localOnlyDaySectionDates, unchangedDaySectionDates: unchangedDaySectionDates,
+            removedDaySections: removed, hasDataChanges: willWrite)
     }
 
     static func validate(_ document: TodoBackupDocument) throws {
@@ -165,14 +179,14 @@ enum TodoBackupValidationError: LocalizedError {
             && lhs.updatedAt == rhs.updatedAt
     }
 
-    private static func difference<T: Equatable>(_ name: String, _ old: T, _ new: T, display: (T) -> String)
+    private static func difference<T: Equatable>(_ name: TodoBackupFieldDifference.Field, _ old: T, _ new: T, display: (T) -> String)
         -> TodoBackupFieldDifference?
     {
         guard old != new else { return nil }
-        return TodoBackupFieldDifference(fieldName: name, localValue: display(old), importedValue: display(new))
+        return TodoBackupFieldDifference(field: name, localValue: display(old), importedValue: display(new))
     }
 
-    private static func timestamp(_ name: String, _ old: Date, _ new: Date) -> TodoBackupFieldDifference? {
+    private static func timestamp(_ name: TodoBackupFieldDifference.Field, _ old: Date, _ new: Date) -> TodoBackupFieldDifference? {
         guard old != new else { return nil }
         let sameSecond = old.formatted(.iso8601) == new.formatted(.iso8601)
         return difference(name, old, new) { date in
@@ -187,13 +201,13 @@ enum TodoBackupValidationError: LocalizedError {
 
     private static func itemDifferences(local: TodoBackupItem, imported: TodoBackupItem) -> [TodoBackupFieldDifference] {
         [
-            difference("标题", local.title, imported.title) { $0 },
-            difference("完成状态", local.isCompleted, imported.isCompleted) { $0 ? "已完成" : "未完成" },
-            difference("层级", local.indentLevel, imported.indentLevel) { $0.formatted() },
-            difference("顺序", local.sortOrder, imported.sortOrder) { String($0) },
-            difference("容器", local.containerKind, imported.containerKind) { $0.rawValue },
-            difference("所属日期", local.dayDate, imported.dayDate) { $0.canonicalString },
-            timestamp("创建时间", local.createdAt, imported.createdAt), timestamp("更新时间", local.updatedAt, imported.updatedAt)
+            difference(.title, local.title, imported.title) { $0 },
+            difference(.completion, local.isCompleted, imported.isCompleted) { $0 ? "已完成" : "未完成" },
+            difference(.indent, local.indentLevel, imported.indentLevel) { $0.formatted() },
+            difference(.order, local.sortOrder, imported.sortOrder) { String($0) },
+            difference(.container, local.containerKind, imported.containerKind) { $0.rawValue },
+            difference(.day, local.dayDate, imported.dayDate) { $0.canonicalString },
+            timestamp(.created, local.createdAt, imported.createdAt), timestamp(.updated, local.updatedAt, imported.updatedAt)
         ].compactMap { $0 }
     }
 
@@ -201,9 +215,9 @@ enum TodoBackupValidationError: LocalizedError {
         -> [TodoBackupFieldDifference]
     {
         [
-            difference("标题", local.title, imported.title) { $0 },
-            difference("顺序", local.sortOrder, imported.sortOrder) { String($0) },
-            timestamp("创建时间", local.createdAt, imported.createdAt), timestamp("更新时间", local.updatedAt, imported.updatedAt)
+            difference(.title, local.title, imported.title) { $0 },
+            difference(.order, local.sortOrder, imported.sortOrder) { String($0) },
+            timestamp(.created, local.createdAt, imported.createdAt), timestamp(.updated, local.updatedAt, imported.updatedAt)
         ].compactMap { $0 }
     }
 }

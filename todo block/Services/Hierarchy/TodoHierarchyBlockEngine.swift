@@ -88,13 +88,14 @@ struct TodoInsertionOrder {
     }
 
     func adjustments(in rows: [TodoItemSnapshot], replacing index: Int? = nil, title: String? = nil) -> [TodoItemTransition] {
-        if reindexed == nil {
+        guard let reindexed else {
             guard let index, let title, title != rows[index].title else { return [] }
             return [.init(before: rows[index], after: rows[index].replacing(title: title))]
         }
         return rows.enumerated().compactMap { i, before in
-            let after = before.replacing(title: i == index ? title : nil, sortOrder: reindexed?[i])
-            return before.matchesUserState(of: after) ? nil : .init(before: before, after: after)
+            let nextTitle = i == index ? title ?? before.title : before.title
+            guard before.sortOrder != reindexed[i] || before.title != nextTitle else { return nil }
+            return .init(before: before, after: before.replacing(title: nextTitle, sortOrder: reindexed[i]))
         }
     }
 }

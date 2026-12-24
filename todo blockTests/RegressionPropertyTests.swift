@@ -147,7 +147,7 @@ final class RegressionPropertyTests: XCTestCase {
         }
     }
 
-    func testDayBoundsAndBackupConflicts() throws {
+    func testEndOfMonthBoundsAndTimeZoneRoundTrip() throws {
         let calendar = Calendar.current
         let source = try XCTUnwrap(calendar.date(from: DateComponents(year: 2024, month: 1, day: 31)))
         for year in 2023...2028 {
@@ -166,6 +166,9 @@ final class RegressionPropertyTests: XCTestCase {
                 }
             }
         }
+    }
+
+    func testBackupConflictResolutionAcrossTimestampOffsets() throws {
         for delta in -2...2 {
             let id = UUID()
             func item(_ id: UUID, _ title: String, _ offset: Int) -> TodoBackupItem {

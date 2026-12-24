@@ -2,9 +2,11 @@ import AppKit
 import Carbon.HIToolbox
 import XCTest
 
-private let todoBundleID = "com.insight.to-do-block"
+let todoBundleID = "com.insight.to-do-block.desktop-tests"
+private let urlForTestHost = Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("todo block.app", isDirectory: true)
+@MainActor private let launchedApps = NSMapTable<XCUIApplication, NSRunningApplication>.weakToStrongObjects()
 
-private enum DesktopTestError: Error { case existingTodoInstance }
+private enum DesktopTestError: Error { case existingTodoInstance, wrongHost }
 
 extension XCTestCase {
     /// 系统可能在 XCTest 操作返回后才发布新的按键状态或辅助功能快照。
@@ -34,9 +36,14 @@ extension XCTestCase {
             guard Date() < deadline else { throw DesktopTestError.existingTodoInstance }
             RunLoop.current.run(until: Date().addingTimeInterval(0.2))
         }
-        let app = XCUIApplication()
+        let url = urlForTestHost
+        guard Bundle(url: url)?.bundleIdentifier == todoBundleID else { throw DesktopTestError.wrongHost }
+        let app = XCUIApplication(url: url)
         app.launchArguments = ["-UITestRecoveryState", seedRecovery ? "seeded" : "none"] + arguments + ["-UITestInMemoryStore"]
-        addTeardownBlock { @MainActor in app.terminate() }
+        addTeardownBlock { @MainActor in
+            launchedApps.removeObject(forKey: app)
+            app.terminate()
+        }
         return app
     }
 }
@@ -63,16 +70,32 @@ extension XCUIApplication {
         }
     }
 
+    @MainActor
+    func launchIsolated() throws {
+        launch()
+        let running = NSRunningApplication.runningApplications(withBundleIdentifier: todoBundleID)
+        guard running.count == 1, let target = running.first,
+              target.bundleURL?.resolvingSymlinksInPath() == urlForTestHost.resolvingSymlinksInPath()
+        else { throw DesktopTestError.wrongHost }
+        launchedApps.setObject(target, forKey: self)
+    }
+
+    @MainActor
+    private var testProcess: NSRunningApplication? {
+        guard let target = launchedApps.object(forKey: self), !target.isTerminated,
+              launchArguments.contains("-UITestInMemoryStore"),
+              launchArguments.contains("-UITestRecoveryState")
+        else { return nil }
+        return target
+    }
+
     /// XCTest 的文字合成会让 testmanagerd 管理输入源。用虚拟键码触发真实的按键处理。
     @MainActor
     func sendKey(
         _ key: Key, _ flags: CGEventFlags = [], inPanel panel: XCUIElement? = nil,
         file: StaticString = #filePath, line: UInt = #line
     ) {
-        let running = NSRunningApplication.runningApplications(withBundleIdentifier: todoBundleID)
-        guard running.count == 1, let target = running.first,
-              launchArguments.contains("-UITestInMemoryStore"),
-              launchArguments.contains("-UITestRecoveryState"),
+        guard let target = testProcess,
               let down = CGEvent(keyboardEventSource: nil, virtualKey: key.code, keyDown: true),
               let up = CGEvent(keyboardEventSource: nil, virtualKey: key.code, keyDown: false)
         else {
@@ -112,11 +135,7 @@ extension XCUIApplication {
                 if main.exists { break }
             }
             guard attempt < 2 else { break }
-            let running = NSRunningApplication.runningApplications(withBundleIdentifier: todoBundleID)
-            guard running.count == 1, let url = running.first?.bundleURL,
-                  launchArguments.contains("-UITestInMemoryStore"),
-                  launchArguments.contains("-UITestRecoveryState")
-            else { break }
+            guard let url = testProcess?.bundleURL else { break }
             let configuration = NSWorkspace.OpenConfiguration()
             configuration.activates = true
             configuration.arguments = launchArguments

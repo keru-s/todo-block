@@ -22,7 +22,7 @@ final class CopyMarkdownFeedbackLoopUITests: XCTestCase {
         app = try makeIsolatedTodoApp(arguments: ["-UITestSeedCopyMarkdown"])
         NSPasteboard.general.clearContents()
         addTeardownBlock { @MainActor in NSPasteboard.general.clearContents() }
-        app.launch()
+        try app.launchIsolated()
     }
 
     // MARK: - 场景 1：Shift 点击多选 → Cmd+C

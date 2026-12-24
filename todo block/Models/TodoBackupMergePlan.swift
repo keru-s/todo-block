@@ -18,9 +18,15 @@ enum TodoBackupMergeReason: Equatable, Sendable {
 }
 
 struct TodoBackupFieldDifference: Equatable, Identifiable, Sendable {
-    let fieldName, localValue, importedValue: String
+    enum Field: String, Sendable {
+        case title = "标题", completion = "完成状态", indent = "层级", order = "顺序"
+        case container = "容器", day = "所属日期", created = "创建时间", updated = "更新时间"
+    }
+    let field: Field
+    let localValue, importedValue: String
 
-    var id: String { fieldName }
+    var id: Field { field }
+    var fieldName: String { field.rawValue }
 }
 
 struct TodoBackupItemChange: Equatable, Identifiable, Sendable {
@@ -54,6 +60,8 @@ struct TodoBackupMergePlan: Equatable, Sendable {
     let daySectionsKeptLocal: [TodoBackupDaySectionChange]
     let localOnlyDaySectionDates: [TodoBackupCalendarDate]
     let unchangedDaySectionDates: [TodoBackupCalendarDate]
+    let removedDaySections: [TodoBackupDaySection]
+    let hasDataChanges: Bool
 
     var additionCount: Int { additions.count }
     var updateCount: Int { updates.count }
@@ -69,12 +77,7 @@ struct TodoBackupMergePlan: Equatable, Sendable {
         TodoBackupImportPreviewContent(
             additionCount: previewAdditionCount, keptLocalCount: previewKeptLocalCount, unchangedCount: previewUnchangedCount,
             itemUpdates: updates, itemsKeptLocal: keptLocal, daySectionUpdates: daySectionUpdates,
-            daySectionsKeptLocal: daySectionsKeptLocal)
-    }
-
-    var hasDataChanges: Bool {
-        additions.isEmpty == false || updates.isEmpty == false || daySectionAdditions.isEmpty == false
-            || daySectionUpdates.isEmpty == false
+            daySectionsKeptLocal: daySectionsKeptLocal, removedDates: removedDaySections.map(\.date))
     }
 }
 
@@ -84,6 +87,7 @@ struct TodoBackupImportPreviewContent: Equatable, Sendable {
     let itemsKeptLocal: [TodoBackupItemChange]
     let daySectionUpdates: [TodoBackupDaySectionChange]
     let daySectionsKeptLocal: [TodoBackupDaySectionChange]
+    let removedDates: [TodoBackupCalendarDate]
 
     var updateCount: Int { itemUpdates.count + daySectionUpdates.count }
 
@@ -91,5 +95,5 @@ struct TodoBackupImportPreviewContent: Equatable, Sendable {
 
     var hasDaySectionDetails: Bool { daySectionUpdates.isEmpty == false || daySectionsKeptLocal.isEmpty == false }
 
-    var hasReviewDetails: Bool { hasTodoDetails || hasDaySectionDetails }
+    var hasReviewDetails: Bool { hasTodoDetails || hasDaySectionDetails || !removedDates.isEmpty }
 }

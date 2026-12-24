@@ -1519,3 +1519,69 @@ final class TodoStoreTests: XCTestCase {
         return calendar.startOfDay(for: calendar.date(from: components) ?? Date())
     }
 }
+
+extension TodoStoreTests {
+    func testFailedSavePreservesSectionIdentityAndUndoOrder() throws {
+        let store = TodoStore.shared
+        let today = date(year: 2026, month: 10, day: 3)
+        for deletePersisted in [false, true] {
+            store.reset()
+            let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            defer {
+                store.reset()
+                descriptor = nil
+                try? FileManager.default.removeItem(at: directory)
+            }
+            descriptor = try TestStore.reopen(in: directory)
+            descriptor.mainContext.autosaveEnabled = false
+            store.initialize(with: descriptor.mainContext)
+            let yesterday = date(year: 2026, month: 10, day: 2)
+            let untouched = store.createItem(title: "previous", dayDate: yesterday)
+            let previousID = untouched.id
+            let stamp = untouched.updatedAt
+            let older = store.createItem(title: "older", dayDate: yesterday)
+            let olderID = older.id
+            let empty = store.getOrCreateSection(for: date(year: 2026, month: 10, day: 1))
+            XCTAssertTrue(store.flushPendingChangesSync())
+
+            empty.title = "renamed"
+            older.title = "edited"
+            let retained = TodoDaySectionSnapshot(empty)
+            let first = store.createItem(title: "first", dayDate: today)
+            let firstID = first.id
+            let second = store.createItem(title: "second", dayDate: today, afterItem: first)
+            let secondID = second.id
+            let section = try XCTUnwrap(store.daySection(on: today)).id
+            store.saveAction = { _ in throw SimulatedSaveFailure.unavailable }
+            store.saveRetryInterval = .seconds(100)
+            store.deleteItem(deletePersisted ? older : second)
+            XCTAssertTrue(store.undo())
+            store.saveAction = nil
+            XCTAssertTrue(store.flushPendingChangesSync())
+
+            XCTAssertEqual(store.daySection(on: today)?.id, section)
+            XCTAssertEqual(store.daySection(on: retained.date).map(TodoDaySectionSnapshot.init), retained)
+            XCTAssertEqual(store.todoItemsCache[previousID]?.updatedAt, stamp)
+            XCTAssertEqual(store.items(for: today).map(\.id), [firstID, secondID])
+            XCTAssertTrue(store.undo())
+            XCTAssertTrue(store.undo())
+            XCTAssertTrue(store.flushPendingChangesSync())
+            let reopened = try TestStore.reopen(in: directory)
+            let saved = try reopened.mainContext.fetch(FetchDescriptor<TodoItem>())
+            XCTAssertEqual(Set(saved.map(\.id)), [previousID, olderID])
+            XCTAssertEqual(saved.first { $0.id == previousID }?.updatedAt, stamp)
+            XCTAssertEqual(saved.first { $0.id == olderID }?.title, "edited")
+            let groups = try reopened.mainContext.fetch(FetchDescriptor<DaySection>())
+            XCTAssertEqual(groups.first { $0.id == retained.id }.map(TodoDaySectionSnapshot.init), retained)
+            XCTAssertNil(store.daySection(on: today))
+
+            XCTAssertTrue(store.redo())
+            XCTAssertTrue(store.redo())
+            XCTAssertTrue(store.redo())
+            XCTAssertEqual(store.daySection(on: today)?.id, section)
+            XCTAssertEqual(store.items(for: today).map(\.id), deletePersisted ? [firstID, secondID] : [firstID])
+            XCTAssertEqual(store.items(for: yesterday).map(\.id), deletePersisted ? [previousID] : [previousID, olderID])
+        }
+    }
+}

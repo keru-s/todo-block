@@ -32,6 +32,11 @@ final class TodoBackupRecoveryStoreTests: XCTestCase {
     }
 
     func testBackgroundUnitHostIsolatesBothTasksAndRecoveryPoints() throws {
+        for suffix in ["desktop-tests", "background-tests"] {
+            let mode = TodoLaunchMode(arguments: ["app"], bundleID: "com.insight.to-do-block." + suffix)
+            XCTAssertTrue(mode.inMemory)
+            XCTAssertNotEqual(mode.recoveryDirectory, TodoLaunchMode.daily.recoveryDirectory)
+        }
         XCTAssertEqual(TodoLaunchMode.current, .backgroundTests)
         XCTAssertTrue(TodoLaunchMode.current.inMemory)
         XCTAssertEqual(TodoLaunchMode(arguments: ["app", "-TodoUnitTestHost", "-UITestRecoveryState", "seeded"]), .backgroundTests)

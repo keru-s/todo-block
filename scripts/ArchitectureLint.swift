@@ -154,11 +154,11 @@ func findings(_ path: String, source: String) -> [String] {
                 check(pattern, "请用 makeIsolatedTodoApp 配置测试实例")
             }
         } else {
-            for token in tokens where token.text == "post" {
+            for token in tokens where ["post", "postToPid"].contains(token.text) {
                 var node = token.parent
                 while let parent = node, !parent.is(FunctionDeclSyntax.self) { node = parent.parent }
                 if node?.as(FunctionDeclSyntax.self)?.name.text != "sendKey" {
-                    errors.append("\(path): 只有系统文件面板的取消键允许经过系统路由")
+                    errors.append("\(path): 按键必须由 sendKey 验证测试进程后投递")
                 }
             }
         }
@@ -246,7 +246,8 @@ for (path, source, expected) in [
     (test, "let app = try makeIsolatedTodoApp()", 0),
     (test, "CGEventSource(stateID: .hidSystemState); click.post(tap: .cghidEventTap)", 2),
     ("todo blockUITests/TodoUITestSupport.swift", "func shiftClick() { click.post(tap: .cghidEventTap) }", 1),
-    ("todo blockUITests/TodoUITestSupport.swift", "func shiftClick() { click.postToPid(pid) }", 0),
+    ("todo blockUITests/TodoUITestSupport.swift", "func shiftClick() { click.postToPid(pid) }", 1),
+    ("todo blockUITests/TodoUITestSupport.swift", "func sendKey() { down.postToPid(pid) }", 0),
     (test, "app.typeKey(.tab, modifierFlags: [])\napp.typeText(\"X\")", 2),
     ("todo block/Services/ExampleRule.swift", "let store = TodoStore.shared", 1),
     (menu, "// popover.delegate = self\nlet note = \"popover.delegate = other\"", 0),

@@ -71,22 +71,21 @@ struct SidebarMonthSwitcher: View {
                         isExpanded ? "收起月份列表" : "选择月份")
                     Spacer(minLength: 0)
                     if isExpanded {
-                        let position = index.years.firstIndex(of: yearToShow)
                         SidebarMonthStep(
                             title: "上一年", symbol: "chevron.left",
-                            destination: position.flatMap { index.years.dropFirst($0 + 1).first }
+                            destination: index.years.first { $0 < yearToShow }
                         ) { pickerYear = $0 }
                         SidebarMonthStep(
-                            title: "下一年", symbol: "chevron.right", destination: position.flatMap { index.years.prefix($0).last }
+                            title: "下一年", symbol: "chevron.right", destination: index.years.last { $0 > yearToShow }
                         ) { pickerYear = $0 }
                     } else {
-                        let position = index.destinations.firstIndex(of: month)
+                        let neighbors = index.neighbors(year: year, month: number)
                         SidebarMonthStep(
                             title: "上一个月份", symbol: "chevron.left",
-                            destination: position.flatMap { index.destinations.dropFirst($0 + 1).first }, select: select)
+                            destination: neighbors.previous, select: select)
                         SidebarMonthStep(
                             title: "下一个月份", symbol: "chevron.right",
-                            destination: position.flatMap { index.destinations.prefix($0).last }, select: select)
+                            destination: neighbors.next, select: select)
                     }
                 }.foregroundStyle(TodoDesignTokens.tint).buttonStyle(.plain)
             }.padding(.top, 18)
