@@ -36,6 +36,9 @@ enum TodoTodayAdditionMode: String {
 
 @MainActor
 final class TodoListActionModule {
+    static let pasteboard: NSPasteboard = TodoLaunchMode.current == .backgroundTests
+        ? .withUniqueName() : .general
+
     let selectionManager: SelectionManager
     let feedbackPresenter = TodoListFeedbackPresenter()
 
@@ -316,12 +319,12 @@ final class TodoListActionModule {
                 : .unavailable(nil)
         case .paste:
             if activeTextView != nil {
-                return NSPasteboard.general.string(forType: .string) == nil
+                return Self.pasteboard.string(forType: .string) == nil
                     ? .unavailable(nil)
                     : .available
             }
             guard commandScope != nil,
-                  let content = NSPasteboard.general.string(forType: .string),
+                  let content = Self.pasteboard.string(forType: .string),
                   MarkdownTodoCodec.decode(
                     content,
                     baseIndentLevel: 0,
@@ -451,23 +454,35 @@ final class TodoListActionModule {
         case .copy:
             prepareForExternalAction()
             if let activeTextView {
+                if Self.pasteboard.name != .general {
+                    return activeTextView.writeSelection(
+                        to: Self.pasteboard, types: activeTextView.writablePasteboardTypes
+                    ) ? .performed : .noChange
+                }
                 activeTextView.copy(nil)
                 return .performed
             }
             guard let markdown = exportedMarkdown else { return .noChange }
-            NSPasteboard.general.clearContents()
-            return NSPasteboard.general.setString(markdown, forType: .string)
+            Self.pasteboard.clearContents()
+            return Self.pasteboard.setString(markdown, forType: .string)
                 ? .performed
                 : .noChange
         case .cut:
             prepareForExternalAction()
             if let activeTextView {
+                if Self.pasteboard.name != .general {
+                    guard activeTextView.writeSelection(
+                        to: Self.pasteboard, types: activeTextView.writablePasteboardTypes
+                    ) else { return .noChange }
+                    activeTextView.delete(nil)
+                    return .performed
+                }
                 activeTextView.cut(nil)
                 return .performed
             }
             guard let markdown = exportedMarkdown else { return .noChange }
-            NSPasteboard.general.clearContents()
-            guard NSPasteboard.general.setString(markdown, forType: .string) else {
+            Self.pasteboard.clearContents()
+            guard Self.pasteboard.setString(markdown, forType: .string) else {
                 return .noChange
             }
             let itemIds = commandScope.map {
@@ -479,11 +494,14 @@ final class TodoListActionModule {
         case .paste:
             prepareForExternalAction()
             if let activeTextView {
+                if Self.pasteboard.name != .general {
+                    return activeTextView.readSelection(from: Self.pasteboard) ? .performed : .noChange
+                }
                 activeTextView.paste(nil)
                 return .performed
             }
             guard let commandScope,
-                  let content = NSPasteboard.general.string(forType: .string),
+                  let content = Self.pasteboard.string(forType: .string),
                   store.importMarkdown(
                     content,
                     scope: commandScope,

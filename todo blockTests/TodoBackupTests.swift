@@ -52,6 +52,16 @@ final class TodoBackupCodecTests: XCTestCase {
         let decoded = try TodoBackupCodec.decode(data)
         let json = String(decoding: data, as: UTF8.self)
 
+        let root = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(root["version"] as? Int, 1)
+        XCTAssertEqual(Set(root.keys), ["items", "daySections", "format", "version", "exportedAt"])
+        let items = try XCTUnwrap(root["items"] as? [[String: Any]])
+        let sections = try XCTUnwrap(root["daySections"] as? [[String: Any]])
+        XCTAssertEqual(Set(try XCTUnwrap(items.first).keys),
+                       ["id", "title", "indentLevel", "isCompleted", "containerKind",
+                        "sortOrder", "dayDate", "createdAt", "updatedAt"])
+        XCTAssertEqual(Set(try XCTUnwrap(sections.first).keys),
+                       ["id", "date", "title", "sortOrder", "createdAt", "updatedAt"])
         XCTAssertEqual(decoded, document)
         XCTAssertEqual(decoded.format, TodoBackupDocument.formatIdentifier)
         XCTAssertEqual(decoded.version, TodoBackupDocument.currentVersion)
@@ -150,12 +160,7 @@ final class TodoBackupWorkflowTests: XCTestCase {
     private var modelContainer: ModelContainer?
 
     override func setUp() async throws {
-        let configuration = ModelConfiguration(isStoredInMemoryOnly: true)
-        let container = try ModelContainer(
-            for: TodoItem.self,
-            DaySection.self,
-            configurations: configuration
-        )
+        let container = try TestStore.memory()
         modelContainer = container
         TodoStore.shared.reset()
         TodoStore.shared.initialize(with: container.mainContext)

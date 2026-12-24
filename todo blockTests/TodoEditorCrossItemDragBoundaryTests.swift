@@ -2,6 +2,7 @@ import CoreGraphics
 import XCTest
 @testable import todo_block
 
+@MainActor
 final class TodoEditorCrossItemDragBoundaryTests: XCTestCase {
     private let rowFrame = CGRect(x: 20, y: 100, width: 320, height: 64)
     private let titleFrame = CGRect(x: 72, y: 104, width: 180, height: 56)

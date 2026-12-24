@@ -19,13 +19,7 @@ final class TodoBackupImportApplyTests: XCTestCase {
     private var temporaryDirectory: URL?
 
     override func setUp() async throws {
-        let configuration = ModelConfiguration(isStoredInMemoryOnly: true)
-        let container = try ModelContainer(
-            for: TodoItem.self,
-            DaySection.self,
-            TodoBackupConsumptionState.self,
-            configurations: configuration
-        )
+        let container = try TestStore.memory()
         modelContainer = container
         TodoStore.shared.reset()
         TodoStore.shared.initialize(with: container.mainContext)

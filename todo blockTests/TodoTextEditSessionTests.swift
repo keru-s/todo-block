@@ -11,12 +11,7 @@ final class TodoTextEditSessionTests: XCTestCase {
     private var actions: TodoEditorEntry!
 
     override func setUp() async throws {
-        let config = ModelConfiguration(isStoredInMemoryOnly: true)
-        container = try ModelContainer(
-            for: TodoItem.self,
-            DaySection.self,
-            configurations: config
-        )
+        container = try TestStore.memory()
         store = TodoStore.shared
         store.reset()
         store.initialize(with: container.mainContext)
@@ -216,7 +211,7 @@ final class TodoTextEditSessionTests: XCTestCase {
                 kind: .deletion
             )
         )
-        let pasteboard = NSPasteboard.general
+        let pasteboard = TodoListActionModule.pasteboard
         pasteboard.clearContents()
         pasteboard.setString("external", forType: .string)
 

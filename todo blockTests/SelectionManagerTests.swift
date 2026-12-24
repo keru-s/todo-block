@@ -193,10 +193,7 @@ final class SelectionManagerDeleteTests: XCTestCase {
     var selectionManager: SelectionManager!
 
     override func setUp() async throws {
-        let config = ModelConfiguration(isStoredInMemoryOnly: true)
-        descriptor = try ModelContainer(
-            for: TodoItem.self, DaySection.self, configurations: config
-        )
+        descriptor = try TestStore.memory()
         TodoStore.shared.reset()
         TodoStore.shared.initialize(with: descriptor.mainContext)
         selectionManager = SelectionManager()

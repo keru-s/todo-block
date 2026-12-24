@@ -1,6 +1,7 @@
 import XCTest
 @testable import todo_block
 
+@MainActor
 final class TodoHierarchyBlockEngineTests: XCTestCase {
     func testBlockStartingAtNestedItemContainsAllConsecutiveDescendants() throws {
         let items = [

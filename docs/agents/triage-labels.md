@@ -1,11 +1,9 @@
-# Triage labels
+# GitHub 分诊标签
 
-| Role | GitHub label | Meaning |
-| --- | --- | --- |
-| `needs-triage` | `needs-triage` | Waiting for initial evaluation |
-| `needs-info` | `needs-info` | Waiting for more information |
-| `ready-for-agent` | `ready-for-agent` | Clear enough for an agent to complete |
-| `ready-for-human` | `ready-for-human` | Requires human work or judgment |
-| `wontfix` | `wontfix` | Will not be pursued |
-
-Engineering skills should use the GitHub label mapped to each role.
+| 标签 | 适用情形 |
+| --- | --- |
+| `needs-triage` | 待初评 |
+| `needs-info` | 缺少复现或决策信息 |
+| `ready-for-agent` | 已足够明确，可交给 Agent 实现 |
+| `ready-for-human` | 需要人工操作或判断 |
+| `wontfix` | 决定不处理 |

@@ -8,12 +8,7 @@ final class TodoListActionModuleTests: XCTestCase {
     private var selectionManager = SelectionManager(historyContext: .mainWindow)
 
     override func setUp() async throws {
-        let config = ModelConfiguration(isStoredInMemoryOnly: true)
-        let container = try ModelContainer(
-            for: TodoItem.self,
-            DaySection.self,
-            configurations: config
-        )
+        let container = try TestStore.memory()
         self.container = container
 
         TodoStore.shared.reset()

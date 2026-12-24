@@ -8,7 +8,7 @@
 import Foundation
 
 /// 备份格式共用的定宽数字格式化：POSIX 区域、无分组、前导零补齐。
-func todoBackupPadded(_ value: Int, minimumDigits: Int) -> String {
+nonisolated func todoBackupPadded(_ value: Int, minimumDigits: Int) -> String {
     value.formatted(
         .number
             .precision(.integerLength(minimumDigits))
@@ -17,7 +17,7 @@ func todoBackupPadded(_ value: Int, minimumDigits: Int) -> String {
     )
 }
 
-enum TodoBackupCodec {
+nonisolated enum TodoBackupCodec {
     static func encode(_ document: TodoBackupDocument) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
@@ -45,7 +45,7 @@ enum TodoBackupCodec {
     }
 }
 
-private enum TodoBackupTimestampCodec {
+private nonisolated enum TodoBackupTimestampCodec {
     static func encode(_ date: Date) -> String {
         var calendar = Calendar(identifier: .iso8601)
         calendar.timeZone = .gmt

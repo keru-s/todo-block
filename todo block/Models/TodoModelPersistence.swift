@@ -8,7 +8,7 @@
 import SwiftData
 
 enum TodoModelContainerFactory {
-    static func makeContainer(inMemory: Bool = false) throws -> ModelContainer {
+    static func makeContainer(inMemory: Bool) throws -> ModelContainer {
         let schema = Schema([
             TodoItem.self,
             DaySection.self,

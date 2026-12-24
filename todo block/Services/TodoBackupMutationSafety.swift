@@ -168,7 +168,7 @@ enum TodoBackupMutationSafety {
 
 extension TodoBackupMutationSafety.Operation {
     /// 一个备份操作的全部错误实例与面向用户措辞。
-    struct Profile: Sendable {
+    nonisolated struct Profile: Sendable {
         let unsavedChangesMessage: String
         let unableToFlushMessage: String
         let missingModelContextMessage: String

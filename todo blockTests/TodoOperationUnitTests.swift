@@ -14,12 +14,7 @@ final class TodoOperationUnitTests: XCTestCase {
     private var store: TodoStore { .shared }
 
     override func setUp() async throws {
-        let configuration = ModelConfiguration(isStoredInMemoryOnly: true)
-        let container = try ModelContainer(
-            for: TodoItem.self,
-            DaySection.self,
-            configurations: configuration
-        )
+        let container = try TestStore.memory()
         self.container = container
         TodoStore.shared.reset()
         TodoStore.shared.initialize(with: container.mainContext)
@@ -615,7 +610,7 @@ private struct RandomHistoryReference {
             self.textSelectionLength = textSelectionLength
         }
 
-        var todoSelectionState: TodoSelectionState {
+        @MainActor var todoSelectionState: TodoSelectionState {
             TodoSelectionState(
                 focusedItemId: focusedItemId,
                 selectedItemIds: selectedItemIds,

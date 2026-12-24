@@ -16,24 +16,23 @@ struct todo_blockApp: App {
 
     @State private var backupRecoveryCoordinator = TodoBackupRecoveryCoordinator.shared
 
-    /// UI 测试模式（-UITestInMemoryStore）：使用内存容器，不读写用户真实数据。
-    /// fileprivate：同文件的 TodoBlockApplicationDelegate 也用它做测试模式的
-    /// 强制激活（见 applicationDidFinishLaunching）。
-    fileprivate static let isUITestMode = ProcessInfo.processInfo.arguments
-        .contains("-UITestInMemoryStore")
+    private static let mode = TodoLaunchMode.current
 
     var sharedModelContainer: ModelContainer = {
         do {
-            // UI 测试支持：带 -UITestInMemoryStore 启动时使用内存容器，
-            // 避免测试读写用户真实 SwiftData 数据。
-            return try TodoModelContainerFactory.makeContainer(inMemory: isUITestMode)
+            return try TodoModelContainerFactory.makeContainer(inMemory: mode.inMemory)
         } catch {
             fatalError("Could not create ModelContainer: \(error)")
         }
     }()
 
     init() {
+        // Xcode 直接运行 TestAction 时没有脚本提供的 LSBackgroundOnly。
+        if Self.mode == .backgroundTests {
+            NSApplication.shared.setActivationPolicy(.prohibited)
+        }
         #if DEBUG
+            guard Self.mode == .daily else { return }
             Bundle(path: "/Applications/InjectionIII.app/Contents/Resources/macOSInjection.bundle")?
                 .load()
         #endif
@@ -45,7 +44,7 @@ struct todo_blockApp: App {
                 .onAppear {
                     // 初始化 TodoStore 单例
                     TodoStore.shared.initialize(with: sharedModelContainer.mainContext)
-                    ContentSeedUITestHook.applyIfNeeded()
+                    TodoStore.shared.seedUITestContentIfNeeded()
                     BackupRecoveryUITestHook.applyIfNeeded()
                     backupRecoveryCoordinator.refreshAvailability(store: TodoStore.shared)
                 }
@@ -59,10 +58,10 @@ struct todo_blockApp: App {
         // ContentView 上，无窗口即完全无 UI，app 停在后台导致 XCUIApplication.launch()
         // 超时。沙盒 UI 测试 runner 对用户容器只有只读权限，无法从外部删除 savedState，
         // 只能由 app 自身在测试模式下关闭恢复（顺带避免测试运行覆盖用户的窗口状态）。
-        .restorationBehavior(Self.isUITestMode ? .disabled : .automatic)
+        .restorationBehavior(Self.mode.inMemory ? .disabled : .automatic)
         // UI 测试模式：强制启动即呈现主窗口。automatic 在 app 未激活时可能不呈现
         // 窗口（terminate 后立刻 relaunch 的竞态下实测出现无窗口启动）。
-        .defaultLaunchBehavior(Self.isUITestMode ? .presented : .automatic)
+        .defaultLaunchBehavior(Self.mode == .backgroundTests ? .suppressed : (Self.mode.inMemory ? .presented : .automatic))
         .commands {
             TodoDisplayCommands()
 
@@ -174,36 +173,20 @@ struct todo_blockApp: App {
 
 }
 
-/// UI 测试专用钩子：仅当带 `-UITestRecoveryState <none|seeded>` 启动时生效。
-/// 该参数同时让 TodoBackupRecoveryStore 重定向到测试专用目录
-/// （Application Support/TodoBlock/UITestBackupRecovery），这里只在启动时
-/// 重置该目录的状态：none 清空（模拟无恢复点）、seeded 写入一个已晋升的
-/// 检查点（模拟最近一次导入前的恢复点存在）。真实的 BackupRecovery 目录不受影响。
+/// 只重置隔离目录，按需写入测试恢复点。
 @MainActor
 private enum BackupRecoveryUITestHook {
     static func applyIfNeeded() {
-        let arguments = ProcessInfo.processInfo.arguments
-        guard let index = arguments.firstIndex(of: "-UITestRecoveryState"),
-              arguments.indices.contains(index + 1),
+        guard case let .isolated(seedRecovery) = TodoLaunchMode.current,
               let store = try? TodoBackupRecoveryStore.applicationSupportStore()
         else { return }
 
         try? FileManager.default.removeItem(at: store.directoryURL)
-        guard arguments[index + 1] == "seeded" else { return }
+        guard seedRecovery else { return }
 
         let document = TodoBackupWorkflow.makeExportDocument(from: TodoStore.shared)
         try? store.stage(document)
         try? store.promoteStaged()
-    }
-}
-
-/// UI 测试专用的数据播种钩子。
-/// 实际的播种入口在 TodoStore+UITestSeeding.swift（store 内部字段的直写
-/// 必须留在 friendship 边界内，见 docs/agents/architecture.md），这里只负责转发。
-@MainActor
-private enum ContentSeedUITestHook {
-    static func applyIfNeeded() {
-        TodoStore.shared.seedUITestContentIfNeeded()
     }
 }
 
@@ -219,9 +202,9 @@ final class TodoBlockApplicationDelegate: NSObject, NSApplicationDelegate {
     /// "Application com.insight.to-do-block is not running"。
     /// 对策：关掉 Automatic Termination（保活），并持续重试激活。
     /// 窗口真的不出现时由测试侧通过 LaunchServices 重发 reopen 兜底
-    /// （见 BackupMenuUITests.mainWindow / CopyMarkdownFeedbackLoopUITests.mainWindow）。
+    /// （见 TodoUITestSupport.todoMainWindow）。
     func applicationDidFinishLaunching(_ notification: Notification) {
-        guard todo_blockApp.isUITestMode else { return }
+        guard case .isolated = TodoLaunchMode.current else { return }
         ProcessInfo.processInfo.disableAutomaticTermination("UI 测试")
         activateForUITest(attempt: 0)
     }

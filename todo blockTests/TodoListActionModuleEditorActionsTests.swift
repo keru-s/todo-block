@@ -13,12 +13,7 @@ final class TodoListActionModuleEditorActionsTests: XCTestCase {
     private var selectionManager = SelectionManager()
 
     override func setUp() async throws {
-        let config = ModelConfiguration(isStoredInMemoryOnly: true)
-        let container = try ModelContainer(
-            for: TodoItem.self,
-            DaySection.self,
-            configurations: config
-        )
+        let container = try TestStore.memory()
         self.container = container
 
         TodoStore.shared.reset()
@@ -626,6 +621,34 @@ final class TodoListActionModuleEditorActionsTests: XCTestCase {
         XCTAssertEqual(store.items(in: section.destination).map(\.id), [0, 4, 5, 1, 3, 6].map { ids[$0] })
         for _ in 0..<3 { XCTAssertTrue(store.undo()) }
         XCTAssertTrue(zip(original, store.items(in: section.destination)).allSatisfy { $0.matchesUserState(of: $1) })
+    }
+
+    func testUndoDeletionOfOutdentedGroupRestoresStoredLevelsByIdentity() {
+        let store = TodoStore.shared
+        let (rows, section) = outline([
+            (0, false), (1, false), (3, false), (1, false), (1, true), (2, true), (0, false)
+        ], focus: 1)
+        let ids = rows.map(\.id)
+        let before = rows.map(TodoItemSnapshot.init)
+        selectionManager.hidesCompletedItems = true
+        makeModule(store: store).editorEntry.outdent(ids[1])
+        let moved = store.items(in: section.destination).map(TodoItemSnapshot.init)
+        XCTAssertEqual(moved.map(\.id), [0, 3, 4, 5, 1, 2, 6].map { ids[$0] })
+        XCTAssertTrue(selectionManager.deleteItems([ids[1]], store: store))
+        XCTAssertEqual(store.items(in: section.destination).map(\.id), [0, 3, 4, 5, 6].map { ids[$0] })
+
+        // 撤销删除会重建模型。原引用无法反映恢复后的实际层级。
+        func assertCurrent(_ expected: [TodoItemSnapshot]) {
+            let current = store.items(in: section.destination)
+            XCTAssertEqual(current.map(\.id), expected.map(\.id))
+            XCTAssertTrue(zip(expected, current).allSatisfy { $0.matchesUserState(of: $1) })
+        }
+        XCTAssertTrue(store.undo())
+        assertCurrent(moved)
+        XCTAssertTrue(store.undo())
+        assertCurrent(before)
+        XCTAssertTrue(store.redo())
+        assertCurrent(moved)
     }
 
     func testFilteredMoveDownKeepsValidTargetsWhenAFormerParentDisappears() {

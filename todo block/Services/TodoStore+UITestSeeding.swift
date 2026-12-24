@@ -1,12 +1,3 @@
-//
-//  TodoStore+UITestSeeding.swift
-//  todo block
-//
-//  UI 测试专用的数据播种入口。
-//  让 todoItemsCache / modelContext / refreshTrigger 的直写留在 friendship 边界内
-//  （见 docs/agents/architecture.md），app 层的 ContentSeedUITestHook 只调用这里。
-//
-
 import Foundation
 import SwiftData
 

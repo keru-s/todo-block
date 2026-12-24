@@ -78,7 +78,7 @@ final class TodoEditorViewController: NSViewController {
         super.viewWillDisappear()
     }
 
-    deinit {
+    isolated deinit {
         selectionAutoscrollTask?.cancel()
         itemAutoscrollTask?.cancel()
         for token in windowObserverTokens {
@@ -691,11 +691,9 @@ final class TodoEditorViewController: NSViewController {
         let center = NotificationCenter.default
         for name in [NSWindow.didResignKeyNotification, NSWindow.didResignMainNotification] {
             let token = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] notification in
+                guard let window = notification.object as? NSWindow else { return }
                 MainActor.assumeIsolated {
-                    guard let self,
-                          let window = notification.object as? NSWindow,
-                          window === self.view.window
-                    else { return }
+                    guard let self, window === self.view.window else { return }
                     self.cancelItemDrag()
                     self.finishSelectionWhenWindowResigns()
                 }

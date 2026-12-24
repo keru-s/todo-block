@@ -1,17 +1,1 @@
-# Domain docs
-
-This repository uses a single domain context.
-
-## Before working
-
-- Read `CONTEXT.md` at the repository root when it exists.
-- Read relevant decisions under `docs/adr/` when they exist.
-- Missing files are not an error; continue without asking for them to be created.
-
-## Vocabulary
-
-Use terms defined in `CONTEXT.md` consistently in plans, issue titles, tests, and design proposals. If an important concept is missing, record it when the concept has been settled.
-
-## Existing decisions
-
-If new work conflicts with a recorded decision, point out the conflict instead of silently replacing the earlier decision.
+项目共用[一份领域词表](../../CONTEXT.md)。新概念定下来后再收录。若需求要改变[既有决策](../adr/)，说明受影响的行为和取舍。

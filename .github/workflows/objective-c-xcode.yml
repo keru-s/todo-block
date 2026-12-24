@@ -19,11 +19,23 @@ env:
 jobs:
   build:
     name: Build
+    permissions:
+      contents: read
     runs-on: macos-26
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Run architecture checks and background tests
+        env:
+          PR_COMMIT_RANGE: ${{ github.event_name == 'pull_request' && format('{0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha) || '' }}
+        run: |
+          ./scripts/test.sh
+          ./scripts/verify-test-results.sh build/UnitTests/DerivedData/Logs/Test/*.xcresult
 
       - name: Build Release
         run: |
@@ -34,6 +46,26 @@ jobs:
             -destination 'platform=macOS' \
             -derivedDataPath build/DerivedData \
             CODE_SIGNING_ALLOWED=NO
+
+  desktop-ui:
+    name: Desktop UI
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run UI suite on a dedicated desktop
+        run: |
+          ./scripts/run-ui-tests.sh --dedicated-desktop
+          ./scripts/verify-test-results.sh build/SignedDerivedData/Logs/Test/*.xcresult
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: desktop-ui-results
+          path: build/SignedDerivedData/Logs/Test/*.xcresult
+          retention-days: 7
 
   package:
     name: Package (${{ matrix.name }})
@@ -92,10 +124,7 @@ jobs:
             --identifier "com.insight.to-do-block" \
             --entitlements "$ENTITLEMENTS" \
             --sign - "$APP"
-          echo "=== Signature ==="
-          codesign -dvvv "$APP"
-          echo "=== Entitlements ==="
-          codesign -d --entitlements - "$APP" || true
+          ./scripts/verify-signature.sh "$APP"
 
       - name: Package app as DMG
         run: |

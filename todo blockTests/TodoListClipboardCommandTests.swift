@@ -9,12 +9,7 @@ final class TodoListClipboardCommandTests: XCTestCase {
     private var selectionManager: SelectionManager!
 
     override func setUp() async throws {
-        let config = ModelConfiguration(isStoredInMemoryOnly: true)
-        container = try ModelContainer(
-            for: TodoItem.self,
-            DaySection.self,
-            configurations: config
-        )
+        container = try TestStore.memory()
         TodoStore.shared.reset()
         TodoStore.shared.initialize(with: container.mainContext)
         selectionManager = SelectionManager()
@@ -37,21 +32,21 @@ final class TodoListClipboardCommandTests: XCTestCase {
         XCTAssertNil(store.todoItemsCache[parent.id])
         XCTAssertNil(store.todoItemsCache[child.id])
         XCTAssertEqual(
-            NSPasteboard.general.string(forType: .string),
+            TodoListActionModule.pasteboard.string(forType: .string),
             "- [ ] parent\n  - [ ] child"
         )
 
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString("external clipboard", forType: .string)
+        TodoListActionModule.pasteboard.clearContents()
+        TodoListActionModule.pasteboard.setString("external clipboard", forType: .string)
 
         XCTAssertTrue(store.undo())
         XCTAssertNotNil(store.todoItemsCache[parent.id])
         XCTAssertNotNil(store.todoItemsCache[child.id])
-        XCTAssertEqual(NSPasteboard.general.string(forType: .string), "external clipboard")
+        XCTAssertEqual(TodoListActionModule.pasteboard.string(forType: .string), "external clipboard")
 
         XCTAssertTrue(store.redo())
         XCTAssertNil(store.todoItemsCache[parent.id])
         XCTAssertNil(store.todoItemsCache[child.id])
-        XCTAssertEqual(NSPasteboard.general.string(forType: .string), "external clipboard")
+        XCTAssertEqual(TodoListActionModule.pasteboard.string(forType: .string), "external clipboard")
     }
 }

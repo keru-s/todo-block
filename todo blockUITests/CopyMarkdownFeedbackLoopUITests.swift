@@ -15,58 +15,14 @@ import XCTest
 
 final class CopyMarkdownFeedbackLoopUITests: XCTestCase {
 
-    /// 惰性创建以便在 setUp 的跳过检查之后才实例化。
-    private lazy var app: XCUIApplication = {
-        let app = XCUIApplication()
-        // 内存容器与导入恢复目录分别隔离。
-        app.launchArguments = ["-UITestRecoveryState", "none", "-UITestSeedCopyMarkdown", "-UITestInMemoryStore"]
-        return app
-    }()
+    private var app: XCUIApplication!
 
-    override func setUpWithError() throws {
-        continueAfterFailure = true
-
-        // 上一个用例的 terminate() 返回时进程可能仍在退出中；若此时 launch()，
-        // LaunchServices 可能激活正在退出的旧实例（无窗口、无测试参数），
-        // 表现为「主窗口未出现」。先等旧实例彻底消失（最多 10 秒）。
-        let deadline = Date().addingTimeInterval(10)
-        while Date() < deadline {
-            let lingering = NSRunningApplication.runningApplications(
-                withBundleIdentifier: "com.insight.to-do-block"
-            )
-            if lingering.isEmpty { break }
-            usleep(200_000)
-        }
-
-        // macOS 不允许同 bundle id 的两个实例并存：若用户的 app 正在运行，
-        // launch() 只会激活既有实例（真实数据 + 无内存容器参数），必须跳过。
-        let running = NSRunningApplication.runningApplications(
-            withBundleIdentifier: "com.insight.to-do-block"
-        )
-        try XCTSkipIf(
-            running.isEmpty == false,
-            "检测到正在运行的 todo block 实例；请先退出再跑 UI 测试，避免误操作真实数据"
-        )
-
+    @MainActor
+    private func launchCopyFixture() throws {
+        app = try makeIsolatedTodoApp(arguments: ["-UITestSeedCopyMarkdown"])
         NSPasteboard.general.clearContents()
+        addTeardownBlock { @MainActor in NSPasteboard.general.clearContents() }
         app.launch()
-    }
-
-    override func tearDownWithError() throws {
-        app.terminate()
-        // terminate() 只是把退出事件发给当前进程，不等它真正退出。
-        // 若旧进程还没死透下一个用例就 launch()，迟到的退出事件可能被
-        // 投递给新实例，表现为新实例启动后立即自行退出
-        // （查询报 "Application is not running"）。等进程彻底消失再结束。
-        let deadline = Date().addingTimeInterval(10)
-        while Date() < deadline {
-            let alive = NSRunningApplication.runningApplications(
-                withBundleIdentifier: "com.insight.to-do-block"
-            )
-            if alive.isEmpty { break }
-            usleep(200_000)
-        }
-        NSPasteboard.general.clearContents()
     }
 
     // MARK: - 场景 1：Shift 点击多选 → Cmd+C
@@ -76,6 +32,7 @@ final class CopyMarkdownFeedbackLoopUITests: XCTestCase {
     /// 期望（修复后）：剪贴板写入包含三条 todo 的 Markdown checklist。
     @MainActor
     func testShiftClickMultiSelectThenCopyWritesMarkdown() throws {
+        try launchCopyFixture()
         let titles = seededTitles()
         let first = titles.element(boundBy: 0)
         let third = titles.element(boundBy: 2)
@@ -89,7 +46,7 @@ final class CopyMarkdownFeedbackLoopUITests: XCTestCase {
         )
 
         let menuState = inspectCopyMenuItem()
-        app.typeKey("c", modifierFlags: .command)
+        app.sendKey(.c, .maskCommand)
         let clipboard = waitForPasteboardString(timeout: 2)
 
         assertClipboardContainsMarkdown(
@@ -106,6 +63,7 @@ final class CopyMarkdownFeedbackLoopUITests: XCTestCase {
     /// 本测试用于暴露第三个断点（菜单 disabled 状态过期 / perform 早退）。
     @MainActor
     func testDragFromTitleMultiSelectThenCopyWritesMarkdown() throws {
+        try launchCopyFixture()
         let titles = seededTitles()
         let first = titles.element(boundBy: 0)
         let third = titles.element(boundBy: 2)
@@ -119,7 +77,7 @@ final class CopyMarkdownFeedbackLoopUITests: XCTestCase {
 
         // 先按 Cmd+C（模拟真人操作：拖选完直接复制，不会先点开菜单），
         // 再读菜单状态做诊断，避免开菜单/Escape 改变 first responder 干扰复现。
-        app.typeKey("c", modifierFlags: .command)
+        app.sendKey(.c, .maskCommand)
         let clipboard = waitForPasteboardString(timeout: 2)
         let menuState = inspectCopyMenuItem()
 
@@ -171,7 +129,7 @@ final class CopyMarkdownFeedbackLoopUITests: XCTestCase {
             : "复制菜单项不存在"
 
         // 关闭菜单，把焦点还给主窗口。
-        app.typeKey(XCUIKeyboardKey.escape.rawValue, modifierFlags: [])
+        app.sendKey(.escape)
         usleep(200_000)
         return state
     }

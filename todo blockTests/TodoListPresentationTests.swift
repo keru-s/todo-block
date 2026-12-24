@@ -1,9 +1,32 @@
 import AppKit
+import SwiftData
 import XCTest
 @testable import todo_block
 
 @MainActor
 final class TodoListPresentationTests: XCTestCase {
+    func testDisplayDefaultsAndDecorationStayIndependentOfContent() {
+        XCTAssertNil(TodoAppearance.system.appearance)
+        XCTAssertTrue(TodoAppearance.defaultShowsCompleted)
+        XCTAssertTrue(SidebarWaterlight.defaultVisible)
+        XCTAssertEqual(Set([TodoAppearance.preferenceKey, TodoAppearance.completedKey,
+                            SidebarWaterlight.preferenceKey]).count, 3)
+        for height in -1...300 {
+            let available = CGFloat(height)
+            XCTAssertNil(SidebarWaterlight.height(available: available, enabled: false))
+            let shown = SidebarWaterlight.height(available: available, enabled: true)
+            XCTAssertEqual(shown, height < 44 ? nil : min(148, available))
+        }
+    }
+
+    func testPreviewUsesOneInMemoryContextAndFixturePathsCannotEscape() throws {
+        let preview = TodoPreviewSupport.sharedContainer
+        XCTAssertTrue(preview === TodoPreviewSupport.sharedContainer)
+        XCTAssertTrue(preview.configurations.allSatisfy(\.isStoredInMemoryOnly))
+        XCTAssertTrue(try TestStore.memory().configurations.allSatisfy(\.isStoredInMemoryOnly))
+        XCTAssertThrowsError(try TestStore.reopen(in: URL.temporaryDirectory.deletingLastPathComponent()))
+    }
+
     func testDayChangeWakeAndClockNotificationsRefreshTheMainWindowWithoutEdits() throws {
         let notifications = NotificationCenter()
         let workspace = NotificationCenter()

@@ -47,16 +47,10 @@ struct TodoBackupRecoveryStore: Sendable {
             appropriateFor: nil,
             create: true
         )
-        // UI 测试（带 -UITestRecoveryState 启动）：重定向到测试专用目录，
-        // 避免测试读写用户真实的导入恢复点。见 todo_blockApp.swift 的
-        // BackupRecoveryUITestHook 与 todo blockUITests/BackupMenuUITests.swift。
-        let directoryName = ProcessInfo.processInfo.arguments.contains("-UITestRecoveryState")
-            ? "UITestBackupRecovery"
-            : "BackupRecovery"
         return TodoBackupRecoveryStore(
             directoryURL: baseURL
                 .appending(path: "TodoBlock", directoryHint: .isDirectory)
-                .appending(path: directoryName, directoryHint: .isDirectory)
+                .appending(path: TodoLaunchMode.current.recoveryDirectory, directoryHint: .isDirectory)
         )
     }
 

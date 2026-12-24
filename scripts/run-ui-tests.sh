@@ -1,44 +1,34 @@
 #!/bin/bash
-# 运行带开发签名的 macOS UI 测试。
 set -euo pipefail
 
-if [[ "${1:-}" == "--help" ]]; then
-  cat <<'USAGE'
-用法：./scripts/run-ui-tests.sh [--keep-input-source] [测试类[/测试方法] ...]
-不指定用例时运行 UI 测试 target。可用 TODO_DEV_TEAM 指定开发团队。
-USAGE
-  exit 0
+usage() {
+    echo '用法  ./scripts/run-ui-tests.sh --dedicated-desktop [测试类[/测试方法] ...]'
+    echo '只在独立 macOS 桌面运行。界面测试会控制鼠标、键盘和剪贴板。'
+    echo '在日常桌面使用 ./scripts/test.sh。'
+}
+case "${1:-}" in
+    --help|-h) usage; exit 0 ;;
+    --dedicated-desktop) shift ;;
+    *) usage >&2; exit 64 ;;
+esac
+
+cd "$(dirname "$0")/.."
+if pgrep -x 'todo block' >/dev/null; then
+    echo '检测到运行中的待办实例，未启动界面测试。' >&2
+    exit 1
 fi
 
-keep_input_source=false
-if [[ "${1:-}" == "--keep-input-source" ]]; then
-  keep_input_source=true
-  shift
-fi
-
-repo_dir="$(cd "$(dirname "$0")/.." && pwd)"
-cd "$repo_dir"
-target="todo blockUITests"
 selectors=()
 for selection in "$@"; do
-  selectors+=("-only-testing:$target/$selection")
+    selectors+=("-only-testing:todo blockUITests/$selection")
 done
-if [[ $# -eq 0 ]]; then
-  selectors=("-only-testing:$target")
+if [[ $# -eq 0 ]]; then selectors=("-only-testing:todo blockUITests"); fi
+signing=(CODE_SIGN_STYLE=Automatic "CODE_SIGN_IDENTITY=Apple Development" "DEVELOPMENT_TEAM=${TODO_DEV_TEAM:-4727XHULQX}")
+if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+    signing=(CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=)
 fi
 
-test_command=(
-  xcodebuild test
-  -project "todo block.xcodeproj" -scheme "todo block"
-  -configuration Debug -destination 'platform=macOS'
-  -derivedDataPath build/SignedDerivedData -parallel-testing-enabled NO
-  "${selectors[@]}"
-  CODE_SIGNING_ALLOWED=YES CODE_SIGN_STYLE=Automatic
-  "CODE_SIGN_IDENTITY=Apple Development" PROVISIONING_PROFILE_SPECIFIER=
-  "DEVELOPMENT_TEAM=${TODO_DEV_TEAM:-4727XHULQX}"
-)
-
-if "$keep_input_source"; then
-  exec "${test_command[@]}"
-fi
-exec "$repo_dir/scripts/with-system-keyboard.sh" "${test_command[@]}"
+exec xcodebuild test -project "todo block.xcodeproj" -scheme "Desktop UI" \
+    -configuration Debug -destination 'platform=macOS' -parallel-testing-enabled NO \
+    -derivedDataPath build/SignedDerivedData "${selectors[@]}" \
+    CODE_SIGNING_ALLOWED=YES "${signing[@]}" PROVISIONING_PROFILE_SPECIFIER=

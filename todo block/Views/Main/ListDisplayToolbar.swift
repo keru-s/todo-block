@@ -5,6 +5,8 @@ enum TodoAppearance: String {
     case system, light, dark
 
     static let preferenceKey = "todoAppearance"
+    static let completedKey = "showsCompletedInMainWindow"
+    static let defaultShowsCompleted = true
 
     var appearance: NSAppearance? {
         switch self {

@@ -128,13 +128,12 @@ open "todo block.xcodeproj"
 Run these commands from the repository root. Set `TODO_DEV_TEAM` to select a different development team.
 
 ```bash
-./scripts/run-unit-tests.sh
-./scripts/ui-harness/run.sh
+./scripts/test.sh
 ```
 
-The first command runs unit tests in the background with an in-memory store. Some tests change the clipboard. The second launches the [standalone UI harness](scripts/ui-harness/README.md) for drag and drop, indentation, date changes, text composition, save failures, and import previews. Relaunch the harness to reset its sample tasks.
+This runs architecture checks, unit tests, and AppKit integration tests in the background with an in-memory store and a private pasteboard. Use the [standalone UI harness](scripts/ui-harness/README.md) for manual checks. The Desktop UI job runs pointer, menu, and system dialog tests on a separate macOS runner for pull requests.
 
-[Build and verification notes](AGENTS.md) · [Architecture](docs/agents/architecture.md) · [Domain terms](CONTEXT.md) · [Packaging](PACKAGING.md) · [Release workflow](.github/workflows/objective-c-xcode.yml)
+[Build and verification notes](docs/agents/dev-machine-setup.md) · [Architecture](docs/agents/architecture.md) · [Domain terms](CONTEXT.md) · [Packaging](PACKAGING.md) · [Release workflow](.github/workflows/objective-c-xcode.yml)
 
 ## License
 

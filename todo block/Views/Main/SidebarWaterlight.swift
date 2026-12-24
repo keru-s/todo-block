@@ -2,7 +2,7 @@ import SwiftUI
 
 struct TodoDisplayCommands: Commands {
     @AppStorage(TodoAppearance.preferenceKey) private var appearance = TodoAppearance.system
-    @AppStorage(SidebarWaterlight.preferenceKey) private var showsWaterlight = true
+    @AppStorage(SidebarWaterlight.preferenceKey) private var showsWaterlight = SidebarWaterlight.defaultVisible
 
     var body: some Commands {
         CommandGroup(after: .sidebar) {
@@ -21,16 +21,22 @@ struct TodoDisplayCommands: Commands {
 
 struct SidebarWaterlight: View {
     static let preferenceKey = "showsSidebarWaterlight"
+    static let defaultVisible = true
+
+    static func height(available: CGFloat, enabled: Bool) -> CGFloat? {
+        enabled && available >= 44 ? min(148, available) : nil
+    }
+
     @Environment(\.colorScheme) private var colorScheme
-    @AppStorage(Self.preferenceKey) private var showsWaterlight = true
+    @AppStorage(Self.preferenceKey) private var showsWaterlight = SidebarWaterlight.defaultVisible
 
     var body: some View {
         GeometryReader { geometry in
-            if showsWaterlight, geometry.size.height >= 44 {
+            if let height = Self.height(available: geometry.size.height, enabled: showsWaterlight) {
                 Image("SidebarWaterlight")
                     .resizable()
                     .scaledToFill()
-                    .frame(width: geometry.size.width, height: min(148, geometry.size.height), alignment: .bottom)
+                    .frame(width: geometry.size.width, height: height, alignment: .bottom)
                     .clipped()
                     .mask(
                         LinearGradient(stops: [

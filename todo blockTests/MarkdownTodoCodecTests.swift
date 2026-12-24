@@ -8,6 +8,7 @@
 import XCTest
 @testable import todo_block
 
+@MainActor
 final class MarkdownTodoCodecTests: XCTestCase {
     func testEncodeNormalizesMinimumIndentLevel() {
         let parent = TodoItem(title: "Parent", isCompleted: false, indentLevel: 2)

@@ -10,12 +10,7 @@ final class TodoHistoryPresentationTests: XCTestCase {
     private var participations: [TodoListParticipationModule] = []
 
     override func setUp() async throws {
-        let config = ModelConfiguration(isStoredInMemoryOnly: true)
-        container = try ModelContainer(
-            for: TodoItem.self,
-            DaySection.self,
-            configurations: config
-        )
+        container = try TestStore.memory()
         store = TodoStore.shared
         store.reset()
         store.initialize(with: container.mainContext)

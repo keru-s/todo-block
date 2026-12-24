@@ -8,6 +8,7 @@
 import XCTest
 @testable import todo_block
 
+@MainActor
 final class TodoItemTests: XCTestCase {
     func testInitClampsIndentLevelToMaxLevel() {
         let item = TodoItem(indentLevel: 999)

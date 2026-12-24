@@ -7,7 +7,7 @@ struct MainListEditor<Trailing: View>: View {
     let participation: TodoListParticipationModule
     let isActiveContext: Bool
     @ViewBuilder let trailing: Trailing
-    @AppStorage("showsCompletedInMainWindow") private var showsCompleted = true
+    @AppStorage(TodoAppearance.completedKey) private var showsCompleted = TodoAppearance.defaultShowsCompleted
     @Environment(MainWindowDay.self) private var day: MainWindowDay?
 
     var body: some View {

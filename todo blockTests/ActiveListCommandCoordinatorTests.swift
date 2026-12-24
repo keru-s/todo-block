@@ -9,21 +9,17 @@ final class ActiveListCommandCoordinatorTests: XCTestCase {
     private var coordinator: ActiveListCommandCoordinator { .shared }
 
     override func setUp() async throws {
-        let container = try ModelContainer(
-            for: TodoItem.self,
-            DaySection.self,
-            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
-        )
+        let container = try TestStore.memory()
         self.container = container
         TodoStore.shared.reset()
         TodoStore.shared.initialize(with: container.mainContext)
         coordinator.resetForTesting()
-        NSPasteboard.general.clearContents()
+        TodoListActionModule.pasteboard.clearContents()
     }
 
     override func tearDown() {
         coordinator.resetForTesting()
-        NSPasteboard.general.clearContents()
+        TodoListActionModule.pasteboard.clearContents()
     }
 
     func testInvalidatedOrStaleRegistrationCannotReceiveCommands() {
@@ -69,11 +65,11 @@ final class ActiveListCommandCoordinatorTests: XCTestCase {
         XCTAssertTrue(coordinator.claim(firstRegistration))
         XCTAssertEqual(coordinator.availability(of: .copy), .available)
         XCTAssertEqual(coordinator.perform(.copy), .performed)
-        XCTAssertEqual(NSPasteboard.general.string(forType: .string), "- [ ] April")
+        XCTAssertEqual(TodoListActionModule.pasteboard.string(forType: .string), "- [ ] April")
 
         XCTAssertTrue(coordinator.claim(secondRegistration))
         XCTAssertEqual(coordinator.perform(.copy), .performed)
-        XCTAssertEqual(NSPasteboard.general.string(forType: .string), "- [ ] May")
+        XCTAssertEqual(TodoListActionModule.pasteboard.string(forType: .string), "- [ ] May")
     }
 
     func testDateAndLongTermModulesKeepIndependentSelectionWhenCommandsSwitchTarget() {
@@ -103,11 +99,11 @@ final class ActiveListCommandCoordinatorTests: XCTestCase {
 
         XCTAssertTrue(coordinator.claim(dateRegistration))
         XCTAssertEqual(coordinator.perform(.copy), .performed)
-        XCTAssertEqual(NSPasteboard.general.string(forType: .string), "- [ ] date")
+        XCTAssertEqual(TodoListActionModule.pasteboard.string(forType: .string), "- [ ] date")
 
         XCTAssertTrue(coordinator.claim(longTermRegistration))
         XCTAssertEqual(coordinator.perform(.copy), .performed)
-        XCTAssertEqual(NSPasteboard.general.string(forType: .string), "- [ ] long term")
+        XCTAssertEqual(TodoListActionModule.pasteboard.string(forType: .string), "- [ ] long term")
         XCTAssertEqual(dateSelection.focusedItemId, dateItem.id)
         XCTAssertEqual(dateSelection.cursorPosition, 2)
         XCTAssertEqual(dateSelection.textSelectionLength, 1)
@@ -134,7 +130,7 @@ final class ActiveListCommandCoordinatorTests: XCTestCase {
 
         XCTAssertEqual(coordinator.availability(of: .copy), .available)
         XCTAssertEqual(coordinator.perform(.copy), .performed)
-        XCTAssertEqual(NSPasteboard.general.string(forType: .string), "selected")
+        XCTAssertEqual(TodoListActionModule.pasteboard.string(forType: .string), "selected")
         XCTAssertNotNil(store.todoItemsCache[item.id])
 
         textView.setSelectedRange(NSRange(location: 8, length: 0))
@@ -164,8 +160,8 @@ final class ActiveListCommandCoordinatorTests: XCTestCase {
         XCTAssertEqual(textView.string, " title")
         XCTAssertNotNil(store.todoItemsCache[item.id])
 
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString("new", forType: .string)
+        TodoListActionModule.pasteboard.clearContents()
+        TodoListActionModule.pasteboard.setString("new", forType: .string)
         textView.setSelectedRange(NSRange(location: 0, length: 0))
         XCTAssertEqual(coordinator.availability(of: .cut), .unavailable(nil))
         XCTAssertEqual(coordinator.perform(.cut), .noChange)

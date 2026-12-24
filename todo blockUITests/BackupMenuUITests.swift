@@ -10,20 +10,6 @@
 //    在有恢复点（seeded）时启用；点击后弹出风险确认 sheet，点「取消」后
 //    sheet 消失且待办/日期分组/恢复点/撤销重做状态全部不变（spec #58 验收）。
 //
-//  恢复点状态通过启动参数 -UITestRecoveryState 控制、测试数据通过
-//  -UITestSeedContent 播种（入口见 todo_blockApp.swift 的 BackupRecoveryUITestHook /
-//  ContentSeedUITestHook，后者只转发到 Services/TodoStore+UITestSeeding.swift）：
-//  XCUITest runner 是沙盒进程（entitlement 只有 read-only 的 / 例外），无法直接
-//  改写被测 app 容器里的恢复点文件，所以由 app 在启动时把恢复点目录重定向到
-//  测试专用目录并按参数重置。真实的 BackupRecovery 目录和 SwiftData 数据
-//  （-UITestInMemoryStore 内存容器）都不会被测试触碰。
-//
-//  同理，启动期的窗口恢复也必须由 app 自己处理：UI 测试模式下
-//  todo_blockApp 对主窗口设置了 .restorationBehavior(.disabled)，
-//  保证即使用户以「窗口已关闭」状态退出过 app，测试启动也一定有主窗口。
-//  （CopyMarkdownFeedbackLoopUITests 在 runner 侧删 savedState 的做法在沙盒
-//  runner 下是静默 no-op，本套测试不依赖它。）
-//
 //  面板/弹窗只做最薄的验证：点击命令 → 面板/sheet 出现 → 取消 → 消失 →
 //  通过菜单可用状态与「无后续窗口」确认数据未被改动。不做文件选择等深度自动化。
 //
@@ -50,63 +36,10 @@ final class BackupMenuUITests: XCTestCase {
         static let importPreview = "导入备份预览"
     }
 
-    /// 各用例在首次访问 app 之前设置：none = 无恢复点，seeded = 有恢复点。
-    private var recoveryState = "none"
-
-    /// true 时追加 -UITestSeedContent：app 启动后播种「守卫分组」+「守卫待办」。
-    private var seedContent = false
-
-    /// 惰性创建以便在 setUp 的跳过检查之后才实例化。
-    private lazy var app: XCUIApplication = {
-        let app = XCUIApplication()
-        // -UITestInMemoryStore：内存容器，不读写用户真实 SwiftData 数据。
-        // 无值 flag 必须放在最后——它若紧跟另一个 -key，UserDefaults 参数解析
-        // 会把下一个 key 吞成自己的值（见 CopyMarkdownFeedbackLoopUITests 实测注释）。
-        var arguments = ["-UITestRecoveryState", recoveryState]
-        if seedContent { arguments.append("-UITestSeedContent") }
-        arguments.append("-UITestInMemoryStore")
-        app.launchArguments = arguments
-        return app
-    }()
+    private var app: XCUIApplication!
 
     override func setUpWithError() throws {
         continueAfterFailure = false
-
-        // 上一个用例的 terminate() 返回时进程可能仍在退出中；若此时 launch()，
-        // LaunchServices 可能激活正在退出的旧实例（无窗口、无测试参数）。
-        // 先等旧实例彻底消失。
-        waitForProcessExit()
-
-        // macOS 不允许同 bundle id 的两个实例并存：若用户的 app 正在运行，
-        // launch() 只会激活既有实例（无测试参数），必须跳过。
-        let running = NSRunningApplication.runningApplications(
-            withBundleIdentifier: "com.insight.to-do-block"
-        )
-        try XCTSkipIf(
-            running.isEmpty == false,
-            "检测到正在运行的 todo block 实例；请先退出再跑 UI 测试，避免误操作真实数据"
-        )
-    }
-
-    override func tearDownWithError() throws {
-        app.terminate()
-        // terminate() 只是把退出事件发给当前进程，不等它真正退出。
-        // 若旧进程还没死透下一个用例就 launch()，迟到的退出事件可能被
-        // 投递给新实例，表现为新实例启动后立即自行退出
-        // （查询报 "Application is not running"）。等进程彻底消失再结束。
-        waitForProcessExit()
-    }
-
-    /// 轮询直到没有 bundle id 为 com.insight.to-do-block 的进程存活（上限 10 秒）。
-    private func waitForProcessExit() {
-        let deadline = Date().addingTimeInterval(10)
-        while Date() < deadline {
-            let alive = NSRunningApplication.runningApplications(
-                withBundleIdentifier: "com.insight.to-do-block"
-            )
-            if alive.isEmpty { return }
-            usleep(200_000)
-        }
     }
 
     // MARK: - 冒烟：菜单接线与可用状态
@@ -115,8 +48,7 @@ final class BackupMenuUITests: XCTestCase {
     /// 导入/导出可用，精确恢复禁用——验证恢复可用性正确反映到菜单。
     @MainActor
     func testBackupCommandsPresentAndExactRestoreDisabledWithoutRecoveryPoint() throws {
-        recoveryState = "none"
-        launchApp()
+        try launchApp()
 
         let importState = waitForMenuItem(MenuTitle.importBackup, expectedEnabled: true)
         let exportState = waitForMenuItem(MenuTitle.exportBackup, expectedEnabled: true)
@@ -134,8 +66,7 @@ final class BackupMenuUITests: XCTestCase {
     /// 验证菜单命令与 TodoBackupRecoveryCoordinator.hasRecoveryPoint 的接线。
     @MainActor
     func testExactRestoreEnabledWhenRecoveryPointExists() throws {
-        recoveryState = "seeded"
-        launchApp()
+        try launchApp(seedRecovery: true)
 
         let restoreState = waitForMenuItem(MenuTitle.exactRestore, expectedEnabled: true)
 
@@ -149,15 +80,14 @@ final class BackupMenuUITests: XCTestCase {
     /// 且恢复点状态未被触碰（精确恢复仍禁用）。
     @MainActor
     func testImportBackupOpensPanelAndCancelKeepsStateUnchanged() throws {
-        recoveryState = "none"
-        launchApp()
+        try launchApp()
 
         XCTAssertTrue(clickFileMenuItem(MenuTitle.importBackup), "无法点击「\(MenuTitle.importBackup)」")
 
         let panel = app.windows[PanelTitle.importBackup]
         XCTAssertTrue(panel.waitForExistence(timeout: 5), "点击「导入备份…」后没有出现打开面板")
 
-        app.typeKey(XCUIKeyboardKey.escape.rawValue, modifierFlags: [])
+        app.sendKey(.escape, inPanel: panel)
         XCTAssertTrue(waitForDisappearance(panel, timeout: 5), "Escape 后打开面板未消失")
 
         XCTAssertFalse(
@@ -172,15 +102,14 @@ final class BackupMenuUITests: XCTestCase {
     /// 恢复点状态不变（精确恢复仍禁用）。
     @MainActor
     func testExportBackupOpensSavePanelAndCancelKeepsStateUnchanged() throws {
-        recoveryState = "none"
-        launchApp()
+        try launchApp()
 
         XCTAssertTrue(clickFileMenuItem(MenuTitle.exportBackup), "无法点击「\(MenuTitle.exportBackup)」")
 
         let panel = app.windows[PanelTitle.exportBackup]
         XCTAssertTrue(panel.waitForExistence(timeout: 5), "点击「导出备份…」后没有出现存储面板")
 
-        app.typeKey(XCUIKeyboardKey.escape.rawValue, modifierFlags: [])
+        app.sendKey(.escape, inPanel: panel)
         XCTAssertTrue(waitForDisappearance(panel, timeout: 5), "Escape 后存储面板未消失")
 
         XCTAssertTrue(app.dialogs.count == 0, "取消存储面板后不应残留任何弹窗")
@@ -192,8 +121,7 @@ final class BackupMenuUITests: XCTestCase {
     /// 点「取消」后 sheet 消失，恢复点不被消费（恢复命令保持可用）。
     @MainActor
     func testExactRestoreShowsConfirmationAndCancelKeepsCheckpoint() throws {
-        recoveryState = "seeded"
-        launchApp()
+        try launchApp(seedRecovery: true)
 
         XCTAssertTrue(clickFileMenuItem(MenuTitle.exactRestore), "无法点击「\(MenuTitle.exactRestore)」")
 
@@ -221,9 +149,7 @@ final class BackupMenuUITests: XCTestCase {
     /// 记录前置状态 → 打开确认 sheet → 取消 → 逐项比对。
     @MainActor
     func testExactRestoreCancelKeepsDataCheckpointAndUndoState() throws {
-        recoveryState = "seeded"
-        seedContent = true
-        launchApp()
+        try launchApp(seedRecovery: true, seedContent: true)
 
         let window = app.todoMainWindow()
         let titles = window.descendants(matching: .textView)
@@ -238,8 +164,8 @@ final class BackupMenuUITests: XCTestCase {
         // 读出来作为后续比对的基准。
         titles.element(boundBy: 0).click()
         usleep(500_000)
-        app.typeText("X")
-        app.typeKey(XCUIKeyboardKey.escape.rawValue, modifierFlags: [])
+        app.sendKey(.x, .maskShift)
+        app.sendKey(.escape)
         usleep(300_000)
         guard let editedTitle = titles.element(boundBy: 0).value as? String,
               editedTitle != "守卫待办", editedTitle.contains("X")
@@ -291,7 +217,10 @@ final class BackupMenuUITests: XCTestCase {
     // MARK: - 启动与窗口
 
     @MainActor
-    private func launchApp() {
+    private func launchApp(seedRecovery: Bool = false, seedContent: Bool = false) throws {
+        app = try makeIsolatedTodoApp(
+            seedRecovery: seedRecovery, arguments: seedContent ? ["-UITestSeedContent"] : []
+        )
         app.launch()
         // 主窗口出现意味着 ContentView.onAppear 已执行，
         // TodoBackupRecoveryCoordinator.hasRecoveryPoint 已按恢复点状态刷新。
@@ -385,7 +314,7 @@ final class BackupMenuUITests: XCTestCase {
 
     @MainActor
     private func closeMenu() {
-        app.typeKey(XCUIKeyboardKey.escape.rawValue, modifierFlags: [])
+        app.sendKey(.escape)
         usleep(200_000)
     }
 

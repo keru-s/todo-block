@@ -8,11 +8,7 @@ final class TodoListParticipationModuleTests: XCTestCase {
     private var container: ModelContainer?
 
     override func setUp() async throws {
-        let container = try ModelContainer(
-            for: TodoItem.self,
-            DaySection.self,
-            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
-        )
+        let container = try TestStore.memory()
         self.container = container
         TodoStore.shared.reset()
         TodoStore.shared.initialize(with: container.mainContext)

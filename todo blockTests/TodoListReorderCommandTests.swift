@@ -8,11 +8,7 @@ final class TodoListReorderCommandTests: XCTestCase {
     private var selectionManager: SelectionManager!
 
     override func setUp() async throws {
-        container = try ModelContainer(
-            for: TodoItem.self,
-            DaySection.self,
-            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
-        )
+        container = try TestStore.memory()
         TodoStore.shared.reset()
         TodoStore.shared.initialize(with: container.mainContext)
         selectionManager = SelectionManager()

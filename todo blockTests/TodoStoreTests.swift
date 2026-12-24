@@ -31,8 +31,7 @@ final class TodoStoreTests: XCTestCase {
 
     override func setUp() async throws {
         // Use in-memory container for testing
-        let config = ModelConfiguration(isStoredInMemoryOnly: true)
-        descriptor = try ModelContainer(for: TodoItem.self, DaySection.self, configurations: config)
+        descriptor = try TestStore.memory()
 
         TodoStore.shared.reset()
         TodoStore.shared.initialize(with: descriptor.mainContext)
@@ -733,8 +732,7 @@ final class TodoStoreTests: XCTestCase {
             store.reset()
             try? FileManager.default.removeItem(at: directory)
         }
-        let config = ModelConfiguration(url: directory.appending(path: "dates.store"))
-        let container = try ModelContainer(for: TodoItem.self, DaySection.self, configurations: config)
+        let container = try TestStore.reopen(in: directory)
         store.initialize(with: container.mainContext)
         let sourceDate = date(year: 2026, month: 2, day: 15)
         let targetDate = date(year: 2026, month: 2, day: 18)

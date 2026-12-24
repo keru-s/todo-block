@@ -128,13 +128,12 @@ open "todo block.xcodeproj"
 在仓库根目录运行。需要指定签名团队时，先设置环境变量 `TODO_DEV_TEAM`。
 
 ```bash
-./scripts/run-unit-tests.sh
-./scripts/ui-harness/run.sh
+./scripts/test.sh
 ```
 
-第一条命令在后台用内存库运行单测，部分用例会改写剪贴板。第二条打开[独立界面样例](scripts/ui-harness/README.md)，可反复验证拖放、缩进、跨日、中文组词、保存失败和导入预览。重启样例即可重置待办。
+默认在后台运行架构检查、逻辑测试和 AppKit 集成测试。测试使用内存库和专用剪贴板。需要手动检查拖放、组词或跨日时，用[独立界面样例](scripts/ui-harness/README.md)。需要真实鼠标和系统面板的用例由 PR 的 Desktop UI 任务在独立 macOS 桌面运行。
 
-[构建与验证约定](AGENTS.md) · [架构说明](docs/agents/architecture.md) · [领域术语](CONTEXT.md) · [打包与分发](PACKAGING.md) · [发布工作流](.github/workflows/objective-c-xcode.yml)
+[构建与验证约定](docs/agents/dev-machine-setup.md) · [架构说明](docs/agents/architecture.md) · [领域术语](CONTEXT.md) · [打包与分发](PACKAGING.md) · [发布工作流](.github/workflows/objective-c-xcode.yml)
 
 ## 许可证
 
